@@ -124,6 +124,11 @@ final class Delegat: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDe
         let kopf = NSMenuItem(title: app.menuezeile, action: nil, keyEquivalent: "")
         kopf.isEnabled = false
         m.addItem(kopf)
+        if let z = app.messung, z.ausgang != .laeuft {
+            let letzter = NSMenuItem(title: "Letzter Auftrag: \(z.zeile)", action: nil, keyEquivalent: "")
+            letzter.isEnabled = false
+            m.addItem(letzter)
+        }
         m.addItem(.separator())
         func eintrag(_ titel: String, _ a: Selector, an: Bool = false) {
             let i = NSMenuItem(title: titel, action: a, keyEquivalent: "")
@@ -202,11 +207,25 @@ final class Delegat: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDe
             MainActor.assumeIsolated { self?.taste(e) }
         }
         if let w { waechter.append(w) }
+        // Greift der Nutzer selbst zu, macht Ghost Platz.
+        let m = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDown, .leftMouseDragged, .rightMouseDown, .scrollWheel]) { [weak self] e in
+            guard Self.echt(e) else { return }
+            if e.type == .mouseMoved, abs(e.deltaX) + abs(e.deltaY) < 3 { return }
+            MainActor.assumeIsolated { self?.app.zugegriffen(e.type == .mouseMoved ? .bewegung : .klick) }
+        }
+        if let m { waechter.append(m) }
+    }
+
+    /// Von Hand, nicht von einem Programm erzeugt. Sonst hielte Ghost sich selbst an.
+    private nonisolated static func echt(_ e: NSEvent) -> Bool {
+        e.cgEvent?.getIntegerValueField(.eventSourceUnixProcessID) == 0
     }
 
     private func taste(_ e: NSEvent) {
         if e.type == .keyDown {
             tasteAllein = nil
+            guard Self.echt(e) else { return }
+            app.zugegriffen(.taste)
             guard e.keyCode == 53, !e.isARepeat else { return }
             if Date().timeIntervalSince(letztesEsc) < 0.4 { app.ereignis(.stopp) }
             letztesEsc = Date()

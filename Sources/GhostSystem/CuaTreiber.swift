@@ -13,6 +13,9 @@ public actor CuaTreiber {
         public let fehler: Bool
     }
 
+    /// Zum Entwickeln: zeigt die Dauer jedes Aufrufs.
+    private static let protokoll = ProcessInfo.processInfo.environment["GHOST_PROTOKOLL"] != nil
+
     private let programm: URL
     private var dienst: Process?
     private var vermittler: Process?
@@ -193,7 +196,9 @@ public actor CuaTreiber {
         try await starten()
         var a = argumente
         a["session"] = nil
+        let anfang = Date()
         let w = try await anfrage("tools/call", ["name": .text(werkzeug), "arguments": .objekt(a)], frist: 25)
+        if Self.protokoll { FileHandle.standardError.write(Data("    \(werkzeug) \(Int(Date().timeIntervalSince(anfang) * 1000)) ms\n".utf8)) }
         let inhalt = w["content"]?.alsListe ?? []
         let daten = w["structuredContent"] ?? .nichts
         let bild = inhalt.first { $0["type"]?.alsText == "image" }?["data"]?.alsText ?? daten["screenshot_png_b64"]?.alsText

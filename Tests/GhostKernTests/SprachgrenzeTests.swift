@@ -31,6 +31,7 @@ func sinusErkennung() {
         switch e {
         case .beginn: "beginn"
         case .zwischen: "zwischen"
+        case .pause: "pause"
         case .ende: "ende"
         case .verworfen: "verworfen"
         }

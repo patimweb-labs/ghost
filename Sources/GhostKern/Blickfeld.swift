@@ -112,6 +112,18 @@ public struct Blickfeld: Sendable {
             + naechste.map { "[\($0.nummer)] \(gekuerzt($0.text, 50))" }.joined(separator: "; ")
     }
 
+    /// Der ganze Text unter einem Element oder im Fenster, auch außerhalb des Bildes, in Lesereihenfolge.
+    public func lesetext(_ n: Int? = nil) -> String {
+        var zeilen: [String] = []
+        for e in elemente.values.sorted(by: { $0.nummer < $1.nummer }) where !e.text.isEmpty && !e.rolle.hasPrefix("AXMenu") {
+            if let n, e.nummer != n, !vorfahren(e.nummer).contains(where: { $0.nummer == n }) { continue }
+            // Absätze stehen oft doppelt da: als Gruppe und als Text darin.
+            if let l = zeilen.last, l == e.text || l.hasSuffix(e.text) { continue }
+            zeilen.append(e.text)
+        }
+        return zeilen.joined(separator: "\n")
+    }
+
     static func nummer(_ zeile: some StringProtocol) -> Int? {
         let t = zeile.drop { $0 == " " }
         guard t.hasPrefix("- [") else { return nil }

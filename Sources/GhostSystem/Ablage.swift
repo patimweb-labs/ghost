@@ -89,3 +89,45 @@ public enum Einstellungsdatei {
         try JSONEncoder().encode(e).write(to: datei, options: .atomic)
     }
 }
+
+/// Bedienhinweise: was Ghost mitbringt, dann was der Nutzer selbst abgelegt hat.
+public enum Wissensablage {
+    public static let eigene = URL(fileURLWithPath: NSHomeDirectory() + "/Library/Application Support/Ghost/programme")
+
+    public static func lesen() -> Programmwissen {
+        let im = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/programme")
+        let mit = FileManager.default.fileExists(atPath: im.path) ? im : URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("programme")
+        return Programmwissen([mit, eigene].flatMap(dateien))
+    }
+
+    static func dateien(_ ordner: URL) -> [String] {
+        ((try? FileManager.default.contentsOfDirectory(at: ordner, includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.pathExtension == "md" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+            .compactMap { try? String(contentsOf: $0, encoding: .utf8) }
+    }
+}
+
+/// Die letzten Messungen, eine je Zeile. Bleibt auf dem Mac und enthält nur Zeiten und Zähler.
+public enum Messprotokoll {
+    private static let datei = URL(fileURLWithPath: NSHomeDirectory() + "/Library/Application Support/Ghost/messung.jsonl")
+
+    public static func anhaengen(_ m: Messung, datei: URL? = nil, hoechstens: Int = 200) throws {
+        let ziel = datei ?? self.datei
+        let k = JSONEncoder()
+        k.dateEncodingStrategy = .iso8601withFractionalSeconds
+        k.outputFormatting = .sortedKeys
+        let neu = String(decoding: try k.encode(m), as: UTF8.self)
+        let alt = (try? String(contentsOf: ziel, encoding: .utf8))?.split(separator: "\n").map(String.init) ?? []
+        try FileManager.default.createDirectory(at: ziel.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try ((alt + [neu]).suffix(hoechstens).joined(separator: "\n") + "\n").write(to: ziel, atomically: true, encoding: .utf8)
+    }
+}
+
+extension JSONEncoder.DateEncodingStrategy {
+    fileprivate static var iso8601withFractionalSeconds: Self {
+        .custom { d, e in
+            var c = e.singleValueContainer()
+            try c.encode(d.formatted(.iso8601.year().month().day().timeZone(separator: .omitted).time(includingFractionalSeconds: true)))
+        }
+    }
+}

@@ -15,6 +15,11 @@ public enum Aktion: Sendable, Equatable {
     case oeffnen(app: String?, adresse: String?)
     case klicken(Ziel, Klickart, was: String, heikel: Bool)
     case schreiben(String, Ziel?, ersetzen: Bool, absenden: Bool, was: String, heikel: Bool)
+    /// Über die Zwischenablage: am Stück, ohne dass ein Editor dazwischenfunkt.
+    case einfuegen(String, html: Bool, heikel: Bool)
+    case markieren(String, vor: String, nach: String, Marke)
+    /// Der ganze Text eines Felds, auch was nicht im Bild ist.
+    case lesen(element: Int?, ab: Int)
     case auswaehlen(element: Int, wert: String)
     case taste(String, heikel: Bool)
     case scrollen(Richtung, menge: Int, Ziel?, bis: String? = nil)
@@ -29,9 +34,15 @@ public enum Aktion: Sendable, Equatable {
     /// Braucht die Aktion Maus oder Tastatur?
     public var bedient: Bool {
         switch self {
-        case .suchen, .zeigen, .warten, .fragen, .fenster: false
+        case .suchen, .lesen, .zeigen, .warten, .fragen, .fenster: false
         default: true
         }
+    }
+
+    /// Sieht der Nutzer, dass sich etwas tut? Ein Fensterwechsel bedient nichts, zählt hier aber.
+    public var bewegt: Bool {
+        if case .fenster = self { return true }
+        return bedient
     }
 
     /// Für Leiste und Verlauf.
@@ -44,7 +55,10 @@ public enum Aktion: Sendable, Equatable {
             case .rechts: "Rechtsklick auf \(was)"
             case .doppelt: "Doppelklick auf \(was)"
             }
-        case .schreiben(let t, _, _, _, _, _): "Schreibe „\(gekuerzt(t, 40))“"
+        case .schreiben(let t, _, _, _, _, _): "Schreibe „\(einzeilig(t))“"
+        case .einfuegen(let t, _, _): "Füge ein „\(einzeilig(t))“"
+        case .markieren(let t, _, _, _): "Markiere „\(einzeilig(t))“"
+        case .lesen: "Lies den Text"
         case .auswaehlen(_, let wert): "Wähle „\(wert)“"
         case .taste(let k, _): "Drücke \(k)"
         case .scrollen(let r, _, _, let bis): "Scrolle \(r == .links || r == .rechts ? "nach \(r.rawValue)" : r.rawValue)\(bis.map { " bis „\($0)“" } ?? "")"
@@ -62,6 +76,9 @@ public enum Aktion: Sendable, Equatable {
 public func gekuerzt(_ t: String, _ n: Int) -> String {
     t.count <= n ? t : t.prefix(n - 1) + "…"
 }
+
+/// Für Leiste und Vorlesen: Code bleibt sonst über mehrere Zeilen stehen.
+private func einzeilig(_ t: String) -> String { gekuerzt(t.split(whereSeparator: \.isWhitespace).joined(separator: " "), 40) }
 
 public struct Werkzeugfehler: Error, Equatable {
     public let text: String
@@ -98,11 +115,18 @@ extension Aktion {
             return .oeffnen(app: text("app"), adresse: text("adresse"))
         case "klicken":
             return .klicken(
-                try zielPflicht(), text("art").flatMap { Klickart(rawValue: $0) } ?? .links, was: try pflicht("was"), heikel: heikel)
+                try zielPflicht(), text("art").flatMap { Klickart(rawValue: $0) } ?? .links, was: text("was") ?? "die Stelle", heikel: heikel)
         case "schreiben":
             return .schreiben(
                 try pflicht("text"), try ziel(), ersetzen: a["ersetzen"]?.alsWahr ?? false, absenden: a["absenden"]?.alsWahr ?? false,
                 was: text("was") ?? "Textfeld", heikel: heikel)
+        case "einfuegen":
+            return .einfuegen(try pflicht("text"), html: text("format") == "html", heikel: heikel)
+        case "markieren":
+            return .markieren(
+                try pflicht("text"), vor: text("vor") ?? "", nach: text("nach") ?? "", text("marke").flatMap { Marke(rawValue: $0) } ?? .text)
+        case "lesen":
+            return .lesen(element: a["element"]?.alsGanz, ab: max(a["ab"]?.alsGanz ?? 0, 0))
         case "auswaehlen":
             guard case .element(let n)? = try ziel() else { throw Werkzeugfehler("„element“ fehlt.") }
             return .auswaehlen(element: n, wert: try pflicht("wert"))
@@ -160,6 +184,12 @@ extension Aktion {
               ["element": ganz, "x": zahl, "y": zahl, "art": wahl(["links", "rechts", "doppelt"]), "was": ["type": "string", "description": "Was dort ist, in wenigen Worten"], "heikel": wahr], ["was"]),
             w("schreiben", "Schreibt Text in ein Feld (element oder x/y) oder, ohne Ziel, dorthin, wo die Schreibmarke steht. ersetzen: alten Inhalt überschreiben. absenden: danach Eingabetaste.",
               ["text": text, "element": ganz, "x": zahl, "y": zahl, "ersetzen": wahr, "absenden": wahr, "was": text, "heikel": wahr], ["text"]),
+            w("einfuegen", "Fügt Text an der Schreibmarke ein und ersetzt, was markiert ist. Für Code, Mehrzeiliges und Langes, dort besser als „schreiben“. Mit format html kommt formatierter Text an, etwa in Word, Pages oder Mail. Die Zwischenablage des Nutzers bleibt erhalten.",
+              ["text": text, "format": wahl(["text", "html"]), "heikel": wahr], ["text"]),
+            w("markieren", "Markiert eine Textstelle im Feld mit der Schreibmarke oder setzt die Marke davor oder dahinter. Danach ersetzt „schreiben“ oder „einfuegen“ genau diese Stelle. vor und nach: der Wortlaut direkt daneben, falls die Stelle mehrfach vorkommt.",
+              ["text": text, "vor": text, "nach": text, "marke": wahl(["text", "davor", "dahinter"])], ["text"]),
+            w("lesen", "Liest den ganzen Text eines Felds, Dokuments, Terminals oder einer Webseite, auch was nicht im Bild ist. Ohne element das Feld mit der Schreibmarke, sonst das ganze Fenster. Langes kommt in Stücken, weiter mit ab.",
+              ["element": ganz, "ab": ganz], []),
             w("auswaehlen", "Setzt ein Auswahlmenü, einen Schalter oder Regler auf einen Wert.", ["element": ganz, "wert": text], ["element", "wert"]),
             w("taste", "Drückt eine Taste oder Kombination, z. B. return, escape, tab, cmd+l, cmd+shift+n, down.", ["kombi": text, "heikel": wahr], ["kombi"]),
             w("scrollen", "Scrollt den Bereich unter element oder x/y; ohne Angabe die Fenstermitte. Hat ein Fenster mehrere Bereiche (Seitenleiste, Liste, Inhalt), gib immer ein sichtbares Element im richtigen Bereich an. Mit bis scrollt es in einem Zug, bis dieser Text im Bild ist. Das Ergebnis sagt, ob sich etwas bewegt hat oder das Ende erreicht ist.",

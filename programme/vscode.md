@@ -1,0 +1,11 @@
+Für: com.microsoft.vscode, com.microsoft.vscodeinsiders, com.todesktop.230313mzl4w4u92
+- Fast alles geht über die Befehlspalette: Umschalt, Befehl und P, dann den Befehl auf Englisch oder Deutsch schreiben und Eingabetaste.
+- Kennst du den Pfad einer Datei, nimm „oeffnen“ mit app und adresse. Sonst Befehl P und Teil des Namens. Zu einer Zeile: ctrl+g und die Nummer. Im ganzen Projekt suchen: Umschalt, Befehl und F.
+- Mehrzeiligen Code immer mit „einfuegen“ einsetzen. Beim Tippen rückt der Editor selbst ein und ergänzt Klammern, dann stimmt der Text nicht.
+- Den ganzen Text der offenen Datei bekommst du mit „lesen“, sobald die Schreibmarke im Editor steht.
+- Eine Stelle ändern: Befehl F, den alten Wortlaut schreiben, Eingabetaste, escape. Dann ist sie markiert, und „schreiben“ ersetzt sie.
+- Fragt ein Hinweis nach Sprachausgabe oder Bedienungshilfen, lass ihn stehen.
+- Kleine Datei, mehrere Änderungen: in den Text klicken, Befehl A, den ganzen neuen Inhalt mit „einfuegen“, dann Befehl S.
+- Der Text im Editor steht nicht in der Elementliste. Ob eine Änderung ankam, siehst du im Bild oder mit „lesen“. Nimm sie nicht auf Verdacht zurück.
+- Vorschläge, die beim Schreiben aufgehen, fangen Eingabetaste und Tab ab. Schließ sie vorher mit escape.
+- Das Terminal blendest du über den Menüpunkt „Terminal“ ein. Was dort steht, läuft mit der Eingabetaste sofort.

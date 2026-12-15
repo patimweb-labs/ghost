@@ -75,6 +75,9 @@ private actor GegenueberAttrappe: Gegenueber {
         self.frageAntwort = frageAntwort
     }
 
+    private(set) var punkte: [Messpunkt] = []
+    func gemessen(_ p: Messpunkt) async { punkte.append(p) }
+
     func schritt(_ text: String) async {
         schritte.append(text)
     }
@@ -285,6 +288,138 @@ func festgefahrenEndet() async {
     var text = ""
     do { _ = try await agent.laufen("Mach was", datum: "heute") } catch { text = (error as? Modellfehler)?.text ?? "?" }
     #expect(text.hasPrefix("Ich komme hier nicht weiter"))
-    #expect(await denker.aufrufe().count == 5)
+    // Fünf Runden und die letzte Frage nach dem, was es weiß.
+    #expect(await denker.aufrufe().count == 6)
     #expect(await haende.ausgefuehrt().count == 2)
+}
+
+@Test("Eine Korrektur zwischen zwei Aktionen stoppt den Rest derselben Antwort")
+func korrekturMittendrin() async throws {
+    let rufe = [ruf("r1", "taste", ["kombi": "tab"]), ruf("r2", "taste", ["kombi": "a"]), ruf("r3", "taste", ["kombi": "b"])]
+    let denker = DenkerAttrappe([antwort("", rufe), antwort("Gut.")])
+    let haende = HaendeAttrappe()
+    // Nach der Antwort nichts, vor r1 nichts, vor r2 die Korrektur.
+    let gegenueber = GegenueberAttrappe(nachreichungen: [[], [], ["Nein, das andere"]])
+    _ = try await Agent(denker: denker, haende: haende, gegenueber: gegenueber, hoechstens: 5).laufen("Los", datum: "heute")
+
+    #expect(await haende.ausgefuehrt().count == 1)
+    let zweiter = await denker.aufrufe()[1]
+    let inhalte = toolInhalte(in: zweiter)
+    #expect(inhalte.count == 3)
+    #expect(inhalte["r1"] == "erledigt")
+    #expect(inhalte["r2"]?.contains("nachgereicht") == true && inhalte["r3"]?.contains("nachgereicht") == true)
+    #expect(zweiter.compactMap { $0["content"]?.alsText }.filter { $0 == "Der Nutzer sagt: Nein, das andere" }.count == 1)
+    #expect(await gegenueber.punkte.contains(.verworfen(2)))
+}
+
+@Test("Eine Korrektur während der Rückfrage geht vor das Ja")
+func korrekturBeiRueckfrage() async throws {
+    let denker = DenkerAttrappe([antwort("", [ruf("r1", "taste", ["kombi": "return", "heikel": true])]), antwort("Gut.")])
+    let haende = HaendeAttrappe(heikel: true)
+    let gegenueber = GegenueberAttrappe(nachreichungen: [[], [], ["Halt, anderer Text"]])
+    _ = try await Agent(denker: denker, haende: haende, gegenueber: gegenueber, hoechstens: 5).laufen("Sende", datum: "heute")
+    #expect(await haende.ausgefuehrt().isEmpty)
+    #expect(await denker.aufrufe()[1].contains { $0["content"]?.alsText == "Der Nutzer sagt: Halt, anderer Text" })
+}
+
+@Test("Was während der letzten Aktion kommt, sieht schon die nächste Frage ans Modell")
+func korrekturNachLetzterAktion() async throws {
+    let denker = DenkerAttrappe([antwort("", [ruf("r1")]), antwort("Gut.")])
+    let gegenueber = GegenueberAttrappe(nachreichungen: [[], [], ["Und danach schließen"]])
+    _ = try await Agent(denker: denker, haende: HaendeAttrappe(), gegenueber: gegenueber, hoechstens: 5).laufen("Los", datum: "heute")
+    #expect(await denker.aufrufe()[1].contains { $0["content"]?.alsText == "Der Nutzer sagt: Und danach schließen" })
+}
+
+@Test("Bedienhinweise kommen einmal je Programm und vor dem Stand")
+func hinweiseEinmal() async throws {
+    let blick = Blick(app: "Teams", titel: "Chat", elemente: "", buendel: "com.microsoft.teams2", wissen: "Erst schreiben, dann senden.")
+    let denker = DenkerAttrappe([antwort("", [ruf("r1")]), antwort("", [ruf("r2")]), antwort("Gut.")])
+    _ = try await Agent(denker: denker, haende: HaendeAttrappe(blick: blick), gegenueber: GegenueberAttrappe(), hoechstens: 5).laufen("Los", datum: "heute")
+    let letzter = await denker.letzterAufruf()
+    let stellen = letzter.indices.filter { letzter[$0]["content"]?.alsText?.contains("Erst schreiben, dann senden.") == true }
+    #expect(stellen == [2])
+    #expect(standText(letzter[3])?.hasPrefix(Agent.marke) == true)
+}
+
+@Test("Der Agent meldet Handlung, Ergebnis und fehlende Wirkung")
+func meldetMesspunkte() async throws {
+    let denker = DenkerAttrappe([antwort("", [ruf("r1", "taste", ["kombi": "tab"])]), antwort("", [ruf("r2")]), antwort("Gut.")])
+    let gegenueber = GegenueberAttrappe()
+    _ = try await Agent(denker: denker, haende: HaendeAttrappe(), gegenueber: gegenueber, hoechstens: 5).laufen("Los", datum: "heute")
+    // Suchen bewegt nichts, also zählt es auch nicht als wirkungslos.
+    let ohneZeiten = await gegenueber.punkte.filter {
+        switch $0 {
+        case .gedacht, .gesehen: false
+        default: true
+        }
+    }
+    #expect(ohneZeiten == [.handelt("taste"), .ergebnis("taste", gut: true), .ohneWirkung, .ergebnis("suchen", gut: true)])
+}
+
+@Test("Vorarbeit spart die erste Frage ans Modell und wird nahtlos fortgesetzt")
+func vorarbeitWirdGenutzt() async throws {
+    let denker = DenkerAttrappe([antwort("", [ruf("r1")]), antwort("Gut.")])
+    let haende = HaendeAttrappe()
+    let agent = Agent(denker: denker, haende: haende, gegenueber: GegenueberAttrappe(), hoechstens: 5)
+    let v = try await agent.vorarbeiten("such x", datum: "heute")
+    #expect(await haende.ausgefuehrt().isEmpty)
+    #expect(try await agent.laufen("Such x.", datum: "heute", vorarbeit: v) == "Gut.")
+    #expect(await denker.aufrufe().count == 2)
+    #expect(await haende.ausgefuehrt().count == 1)
+    #expect(await denker.letzterAufruf().compactMap { $0["content"]?.alsText }.filter { $0.hasPrefix("Auftrag:") } == ["Auftrag: such x"])
+}
+
+@Test("Hat der Nutzer selbst geklickt, wird nichts mehr nach altem Plan getan")
+func eingriffVerwirftPlan() async throws {
+    let denker = DenkerAttrappe([antwort("", [ruf("r1", "taste", ["kombi": "a"]), ruf("r2")]), antwort("Gut.")])
+    let haende = HaendeAttrappe()
+    _ = try await Agent(denker: denker, haende: haende, gegenueber: DraengelndesGegenueber(), hoechstens: 5).laufen("Los", datum: "heute")
+    #expect(await haende.ausgefuehrt().isEmpty)
+    let inhalte = toolInhalte(in: await denker.letzterAufruf())
+    #expect(inhalte["r1"] == Agent.eingegriffen && inhalte["r2"]?.contains("Nicht ausgeführt") == true)
+}
+
+private struct DraengelndesGegenueber: Gegenueber {
+    func schritt(_ text: String) async {}
+    func erlaubt(_ frage: String) async -> Bool { true }
+    func frage(_ text: String) async -> String { "" }
+    func nachgereicht() async -> [String] { [] }
+    func platzLassen(vor a: Aktion, seit: Date) async -> Bool { true }
+}
+
+/// Zwei Seiten, zwischen denen geklickt wird.
+private actor ZweiSeiten: Haende {
+    private var seite = 1
+    private(set) var klicks = 0
+    func schauen() async throws -> Blick {
+        Blick(app: "quiver", titel: "quiver", elemente: "- [1] Button \"Apps\"\n- [2] Button \"Agenten\"\n" + (seite == 1 ? "- [3] Text \"Drei Apps\"\n- [4] Text \"Uhr\"" : "- [3] Text \"Vier Agenten\"\n- [4] Text \"Claude\""))
+    }
+    func ausfuehren(_ a: Aktion) async throws -> String {
+        klicks += 1
+        if case .klicken(.element(let n), _, _, _) = a { seite = n }
+        return "erledigt"
+    }
+    func heikel(_ a: Aktion) async -> Bool { false }
+}
+
+@Test("Hin und Her zwischen zwei Seiten endet von selbst, und beide Inhalte bleiben im Gedächtnis")
+func pendelnEndet() async throws {
+    func klick(_ i: Int) -> Modellantwort { antwort("", [ruf("r\(i)", "klicken", ["element": .ganz(i % 2 == 0 ? 2 : 1), "was": .text("Runde \(i)")])]) }
+    let denker = DenkerAttrappe((0..<30).map(klick))
+    let haende = ZweiSeiten()
+    _ = try? await Agent(denker: denker, haende: haende, gegenueber: GegenueberAttrappe(), hoechstens: 30).laufen("Was gibt es?", datum: "heute")
+    #expect(await haende.klicks <= 6)
+    #expect(await denker.aufrufe().count <= 10)
+    let gemerkt = await denker.aufrufe()[2].compactMap { $0["content"]?.alsText }.filter { $0.contains("(überholt)") }
+    #expect(gemerkt.contains { $0.contains("Drei Apps") } && gemerkt.contains { $0.contains("Vier Agenten") })
+    // Jede Seite steht nur einmal im Gedächtnis, auch nach mehreren Besuchen.
+    let spaet = await denker.letzterAufruf().compactMap { $0["content"]?.alsText }.filter { $0.contains("(überholt)") && $0.contains("Drei Apps") }
+    #expect(spaet.count == 1)
+}
+
+@Test("Wer am Ende genug weiß, antwortet statt zu scheitern")
+func letzteFrageRettet() async throws {
+    let denker = DenkerAttrappe((0..<5).map { antwort("", [ruf("r\($0)")]) } + [antwort("Es sind drei Apps.")])
+    let text = try await Agent(denker: denker, haende: HaendeAttrappe(), gegenueber: GegenueberAttrappe(), hoechstens: 30).laufen("Wie viele?", datum: "heute")
+    #expect(text == "Es sind drei Apps.")
 }

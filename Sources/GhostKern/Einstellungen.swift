@@ -104,6 +104,8 @@ public struct Einstellungen: Codable, Sendable, Equatable {
     public var tempo = 0.54
     public var toene = true
     public var leuchtrahmen = true
+    /// In der Sprechpause schon hinsehen und überlegen.
+    public var vorarbeiten = true
     /// Was Ghost über den Nutzer wissen soll. Geht mit jedem Auftrag ans Modell.
     public var hinweise = ""
     /// Weitere Programme, in denen Ghost vor dem Absenden fragt.
@@ -144,6 +146,7 @@ public struct Einstellungen: Codable, Sendable, Equatable {
         tempo = Self.begrenzt(l(.tempo, v.tempo), Self.tempoGrenzen)
         toene = l(.toene, v.toene)
         leuchtrahmen = l(.leuchtrahmen, v.leuchtrahmen)
+        vorarbeiten = l(.vorarbeiten, v.vorarbeiten)
         hinweise = l(.hinweise, v.hinweise)
         nachfragen = l(.nachfragen, v.nachfragen)
         hoechstensSchritte = Self.begrenzt(hoechstensSchritte, Self.schrittGrenzen)

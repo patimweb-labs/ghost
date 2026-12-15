@@ -75,3 +75,22 @@ func strichAmRand() {
         elemente: [e(0, 209, 1133, nil), e(1, 209, 2, 0), e(2, 209, 2, 1), e(3, 1341, 1, 0), e(4, 500, 63, 0), e(5, 600, 1, 0)])
     #expect((1...5).map(f.lage) == [.oben, .oben, .unten, .sichtbar, .verborgen])
 }
+
+@Test("Lesetext umfasst auch, was nicht im Bild ist, aber nichts doppelt")
+func lesetextVollstaendig() {
+    func e(_ n: Int, _ t: String, _ y: Double, _ eltern: Int?) -> Element {
+        Element(nummer: n, rolle: "AXStaticText", text: t, rahmen: CGRect(x: 0, y: y, width: 50, height: 10), eltern: eltern, drueckbar: false)
+    }
+    let f = Blickfeld(
+        fenster: CGRect(x: 0, y: 0, width: 100, height: 100),
+        elemente: [e(1, "Leiste", 0, nil), e(2, "Absatz eins", 20, nil), e(3, "Absatz eins", 20, 2), e(4, "Weit unten", 900, 2)])
+    #expect(f.lesetext() == "Leiste\nAbsatz eins\nWeit unten")
+    #expect(f.lesetext(2) == "Absatz eins\nWeit unten")
+}
+
+@Test("Fehlen im Menüpfad nur die drei Punkte, wird er ergänzt, sonst nichts")
+func menuepunkte() {
+    let meldung = #"invoke_menu: path segment 1 "Neu" was not found under "Ablage". Items there: "Neu …", "Öffnen …""#
+    #expect(Textstelle.mitPunkten(["Ablage", "Neu"], laut: meldung) == ["Ablage", "Neu …"])
+    #expect(Textstelle.mitPunkten(["Ablage", "Weg"], laut: meldung) == nil)
+}

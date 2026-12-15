@@ -28,13 +28,21 @@ public actor CuaHaende: Haende {
     private var feld = Blickfeld(fenster: .zero, elemente: [])
     /// Nach einer Handlung braucht das Fenster einen Moment.
     private var unruhig = false
+    /// Eine Adresse wurde geöffnet: erst laden lassen, dann lesen.
+    private var laedt: URL?
+    /// Wo das zuletzt angesteuerte Element liegt.
+    private var zeigerziel = CGPoint.zero
     private var bekannteFenster: [Int: pid_t] = [:]
+    private var bekannteLagen: [Int: CGRect] = [:]
 
-    public init(treiber: CuaTreiber, buehne: any Buehne, sicherheit: Sicherheit, darfBedienen: Bool) {
+    private let wissen: Programmwissen
+
+    public init(treiber: CuaTreiber, buehne: any Buehne, sicherheit: Sicherheit, darfBedienen: Bool, wissen: Programmwissen = Programmwissen()) {
         self.treiber = treiber
         self.buehne = buehne
         self.sicherheit = sicherheit
         self.darfBedienen = darfBedienen
+        self.wissen = wissen
     }
 
     private var titel = ""
@@ -51,6 +59,7 @@ public actor CuaHaende: Haende {
         let name: String
         let text: String
         let rahmen: CGRect?
+        let geheim: Bool
     }
 
     private static func marke(_ pid: pid_t) -> Marke? {
@@ -74,7 +83,8 @@ public actor CuaHaende: Haende {
         }
         let name = [kAXTitleAttribute, kAXDescriptionAttribute, kAXPlaceholderValueAttribute].compactMap { lies(e, $0) as? String }.first { !$0.isEmpty } ?? ""
         return Marke(
-            rolle: rolle, name: name, text: geheim ? "" : (lies(e, kAXValueAttribute) as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines), rahmen: rahmen)
+            rolle: rolle, name: name, text: geheim ? "" : (lies(e, kAXValueAttribute) as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines), rahmen: rahmen,
+            geheim: geheim)
     }
 
     private static func schreibbar(_ rolle: String) -> Bool { ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"].contains(rolle) }
@@ -105,6 +115,86 @@ public actor CuaHaende: Haende {
     }
 
     private var buendel: String? { NSRunningApplication(processIdentifier: pid)?.bundleIdentifier }
+
+    // MARK: Text
+
+    private static func attribut(_ e: AXUIElement, _ name: String) -> CFTypeRef? {
+        var w: CFTypeRef?
+        return AXUIElementCopyAttributeValue(e, name as CFString, &w) == .success ? w : nil
+    }
+
+    private static func element(_ e: AXUIElement, _ name: String) -> AXUIElement? {
+        guard let w = attribut(e, name), CFGetTypeID(w) == AXUIElementGetTypeID() else { return nil }
+        return unsafeDowncast(w, to: AXUIElement.self)
+    }
+
+    /// Das Feld mit der Schreibmarke oder das Textfeld an der Stelle eines Elements.
+    private func textfeld(_ n: Int?) throws -> (AXUIElement, String) {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 2)
+        var e: AXUIElement?
+        if let n {
+            guard let r = rahmen[n] else { throw Werkzeugfehler("Ein Element mit der Nummer \(n) gibt es im aktuellen Stand nicht.") }
+            let a = feld.ausschnitt(n).intersection(r)
+            let p = a.isNull || a.isEmpty ? CGPoint(x: r.midX, y: r.midY) : CGPoint(x: a.midX, y: a.midY)
+            AXUIElementCopyElementAtPosition(app, Float(p.x), Float(p.y), &e)
+        } else {
+            e = Self.element(app, kAXFocusedUIElementAttribute)
+        }
+        var kandidat = e
+        for _ in 0..<8 {
+            guard let k = kandidat else { break }
+            if Self.schreibbar(Self.attribut(k, kAXRoleAttribute) as? String ?? "") {
+                guard Self.attribut(k, kAXSubroleAttribute) as? String != kAXSecureTextFieldSubrole else { throw Werkzeugfehler("Passwortfelder lese ich nicht.") }
+                if let t = Self.attribut(k, kAXValueAttribute) as? String { return (k, t) }
+            }
+            kandidat = Self.element(k, kAXParentAttribute)
+        }
+        throw Werkzeugfehler("Dort ist kein lesbares Textfeld. Klick hinein oder nimm, was in der Elementliste und im Bild steht.")
+    }
+
+    /// Manche Editoren verraten ihren Text nur über die Zwischenablage. Danach
+    /// ist nichts mehr markiert, sonst ersetzte der nächste Buchstabe alles.
+    private func abschreiben() async throws -> String? {
+        try freigabe()
+        let leihe = Zwischenablage.leihen("", html: false)
+        defer { Zwischenablage.zurueck(leihe, auchNach: 1) }
+        _ = try await handeln("hotkey", mitModus(["keys": ["cmd", "a"]]))
+        _ = try await handeln("hotkey", mitModus(["keys": ["cmd", "c"]]))
+        var t: String?
+        for _ in 0..<15 where t == nil {
+            try? await Task.sleep(for: .milliseconds(40))
+            t = Zwischenablage.kopiert(seit: leihe)
+        }
+        _ = try await handeln("press_key", mitModus(["key": "right"]))
+        return t
+    }
+
+    private func lesen(_ n: Int?, ab: Int) throws -> String {
+        guard let (e, text) = try? textfeld(n) else {
+            if n == nil, Self.marke(pid)?.geheim == true { throw Werkzeugfehler("Passwortfelder lese ich nicht.") }
+            let t = feld.lesetext(n)
+            guard !t.isEmpty else { throw Werkzeugfehler("Dort steht kein lesbarer Text. Nimm, was im Bild zu sehen ist.") }
+            return Textstelle.ausschnitt(t, ab: ab)
+        }
+        let markiert = Self.attribut(e, kAXSelectedTextAttribute) as? String ?? ""
+        return (markiert.isEmpty ? "" : "Markiert ist „\(gekuerzt(markiert, 300))“.\n") + Textstelle.ausschnitt(text, ab: ab)
+    }
+
+    private func markieren(_ gesucht: String, vor: String, nach: String, _ marke: GhostKern.Marke) throws -> String {
+        let (e, text) = try textfeld(nil)
+        let r = try Textstelle.finden(gesucht, in: text, vor: vor, nach: nach, marke: marke)
+        var bereich = CFRange(location: r.location, length: r.length)
+        guard let w = AXValueCreate(.cfRange, &bereich), AXUIElementSetAttributeValue(e, kAXSelectedTextRangeAttribute as CFString, w) == .success,
+            let ist = Self.attribut(e, kAXSelectedTextRangeAttribute), CFGetTypeID(ist) == AXValueGetTypeID()
+        else { throw Werkzeugfehler("Dieses Feld lässt sich so nicht markieren. Nimm die Suche des Programms oder Klick und Umschalt mit Pfeiltasten.") }
+        var jetzt = CFRange()
+        // Manche Programme nehmen den Wunsch an und tun nichts.
+        guard AXValueGetValue(unsafeDowncast(ist, to: AXValue.self), .cfRange, &jetzt), jetzt.location == r.location, jetzt.length == r.length else {
+            throw Werkzeugfehler("Die Markierung hat nicht gewirkt. Nimm die Suche des Programms.")
+        }
+        return marke == .text ? "Markiert." : "Die Schreibmarke steht dort."
+    }
 
     // MARK: Sehen
 
@@ -147,7 +237,7 @@ public actor CuaHaende: Haende {
                 fenster = f.id
                 titel = f.titel
                 lage = f.lage
-                bekannteFenster = Dictionary(alle.map { ($0.id, $0.pid) }, uniquingKeysWith: { a, _ in a })
+                kennen(alle)
                 return alle
             }
             try await Task.sleep(for: .milliseconds(250))
@@ -155,8 +245,50 @@ public actor CuaHaende: Haende {
         fenster = 0
         let name = NSRunningApplication(processIdentifier: pid)?.localizedName ?? "Das Programm"
         let andere = (try? await alleFenster()) ?? []
-        bekannteFenster = Dictionary(andere.map { ($0.id, $0.pid) }, uniquingKeysWith: { a, _ in a })
+        kennen(andere)
         throw Werkzeugfehler("\(name) hat kein offenes Fenster.\n" + liste(andere).joined(separator: "\n"))
+    }
+
+    private func kennen(_ alle: [Fenster]) {
+        bekannteFenster = Dictionary(alle.map { ($0.id, $0.pid) }, uniquingKeysWith: { a, _ in a })
+        bekannteLagen = Dictionary(alle.map { ($0.id, $0.lage) }, uniquingKeysWith: { a, _ in a })
+    }
+
+    /// Holt Programm und Fenster nach vorn. Direkt über macOS dauert das
+    /// Millisekunden; der Treiber braucht über eine Sekunde und ist nur der Ausweg.
+    private func nachVorn() async throws {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.5)
+        var roh: CFTypeRef?
+        if AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &roh) == .success, let alle = roh as? [AXUIElement],
+            let f = alle.first(where: { Self.rahmen($0).map { Self.gleich($0, lage) } ?? false })
+        {
+            AXUIElementSetAttributeValue(f, kAXMainAttribute as CFString, kCFBooleanTrue)
+            // Manche Fenster melden hier einen Fehler und kommen trotzdem; es zählt, was danach vorn ist.
+            AXUIElementPerformAction(f, kAXRaiseAction as CFString)
+            AXUIElementSetAttributeValue(app, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+            for _ in 0..<25 {
+                if NSWorkspace.shared.frontmostApplication?.processIdentifier == pid { return }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+        }
+        let r = try await treiber.rufen("bring_to_front", basis)
+        if r.fehler { throw Werkzeugfehler(gekuerzt(r.text, 300)) }
+    }
+
+    private static func gleich(_ a: CGRect, _ b: CGRect) -> Bool {
+        abs(a.minX - b.minX) < 4 && abs(a.minY - b.minY) < 4 && abs(a.width - b.width) < 4 && abs(a.height - b.height) < 4
+    }
+
+    static func rahmen(_ e: AXUIElement) -> CGRect? {
+        var o: CFTypeRef?, g: CFTypeRef?
+        AXUIElementCopyAttributeValue(e, kAXPositionAttribute as CFString, &o)
+        AXUIElementCopyAttributeValue(e, kAXSizeAttribute as CFString, &g)
+        var ort = CGPoint.zero, mass = CGSize.zero
+        guard let o, let g, CFGetTypeID(o) == AXValueGetTypeID(), CFGetTypeID(g) == AXValueGetTypeID(),
+            AXValueGetValue(unsafeDowncast(o, to: AXValue.self), .cgPoint, &ort), AXValueGetValue(unsafeDowncast(g, to: AXValue.self), .cgSize, &mass)
+        else { return nil }
+        return CGRect(origin: ort, size: mass)
     }
 
     /// Programme legen Hilfsfenster über ihre eigenen. Maßgeblich ist, was laut
@@ -191,7 +323,14 @@ public actor CuaHaende: Haende {
 
     private func liste(_ alle: [Fenster]) -> [String] {
         alle.filter { !sicherheit.gesperrt(NSRunningApplication(processIdentifier: $0.pid)?.bundleIdentifier) }
-            .prefix(15).map { "- \($0.id): \($0.app)\($0.titel.isEmpty ? "" : " – \(gekuerzt($0.titel, 80))")" }
+            .prefix(15).map { "- \($0.id): \($0.app)\($0.titel.isEmpty ? "" : " – \(gekuerzt($0.titel, 80))")\(Self.bildschirm($0.lage) == Self.bildschirm(lage) ? "" : " (auf einem anderen Bildschirm)")" }
+    }
+
+    private static func bildschirm(_ r: CGRect) -> CGDirectDisplayID {
+        var d: CGDirectDisplayID = 0
+        var n: UInt32 = 0
+        CGGetDisplaysWithPoint(CGPoint(x: r.midX, y: r.midY), 1, &d, &n)
+        return n > 0 ? d : CGMainDisplayID()
     }
 
     /// Neu anfangen: wieder bei dem Programm, das vorn liegt.
@@ -212,16 +351,16 @@ public actor CuaHaende: Haende {
         }
         let gesucht = filter
         filter = nil
-        var d = try await aufnehmen(gesucht)
         if unruhig {
             unruhig = false
-            d = try await beruhigt(d, gesucht)
+            try await ruheAbwarten()
         }
+        let d = try await aufnehmen(gesucht)
         let (text, gekuerzt) = feld.liste(d.daten["tree_markdown"]?.alsText ?? "", alles: gesucht != nil)
         return Blick(
             app: d.daten["app_name"]?.alsText ?? "", titel: d.daten["window_title"]?.alsText ?? "", elemente: Self.entruempelt(text),
             gekuerzt: gekuerzt || d.daten["truncated"]?.alsWahr ?? false, fenster: liste(alle), bild: d.bild, breite: Int(bildmass.width),
-            hoehe: Int(bildmass.height), fokus: fokus())
+            hoehe: Int(bildmass.height), fokus: fokus(), buendel: buendel, wissen: wissen.text(buendel))
     }
 
     private struct Aufnahme {
@@ -261,16 +400,63 @@ public actor CuaHaende: Haende {
         return Aufnahme(daten: d, bild: r.bild)
     }
 
-    /// Wartet, bis zwei Blicke hintereinander gleich sind, höchstens eine gute Sekunde.
-    private func beruhigt(_ erste: Aufnahme, _ gesucht: String? = nil) async throws -> Aufnahme {
-        var letzte = erste
-        for _ in 0..<6 {
-            let vorher = feld.abdruck
-            try await Task.sleep(for: .milliseconds(120))
-            letzte = try await aufnehmen(gesucht)
-            if feld.abdruck == vorher { break }
+    /// Wartet, bis sich im Fenster nichts mehr regt. Verglichen werden kleine
+    /// Bilder: die Elementliste großer Seiten zu lesen dauert fast eine Sekunde.
+    private func ruheAbwarten() async throws {
+        if let ziel = laedt {
+            laedt = nil
+            let anfang = Date()
+            while Date().timeIntervalSince(anfang) < 8 {
+                // Kurz nach dem Öffnen steht noch die alte Seite da und gilt als geladen.
+                // Nach einer Weiterleitung passt die Adresse nie, deshalb nur eine Weile darauf bestehen.
+                let (fertig, adresse) = Self.webseite(pid)
+                let dort = adresse.map { $0.host() == ziel.host() && Self.pfad($0) == Self.pfad(ziel) } ?? false
+                if fertig, dort || Date().timeIntervalSince(anfang) > 2.5 { break }
+                try await Task.sleep(for: .milliseconds(80))
+            }
         }
-        return letzte
+        var vorher: Bildabdruck?
+        let frist = Date() + 1.2
+        while Date() < frist {
+            let jetzt = try await vorschau()
+            if let vorher, !jetzt.anders(als: vorher, ab: 3) { return }
+            vorher = jetzt
+            try await Task.sleep(for: .milliseconds(60))
+        }
+    }
+
+    private func vorschau() async throws -> Bildabdruck {
+        try Task.checkCancellation()
+        let r = try await treiber.rufen(
+            "get_window_state",
+            basis.merging(["include_accessibility_tree": false, "display_only": true, "screenshot_format": "jpeg", "screenshot_quality": 50, "max_dimension": 480]) { a, _ in a })
+        return Bildabdruck(r.bild)
+    }
+
+    private static func pfad(_ u: URL) -> String { u.path().hasSuffix("/") ? String(u.path().dropLast()) : u.path() }
+
+    /// Adresse der Seite und ob der Browser sie als fertig meldet. Wer dazu nichts sagt, gilt als fertig.
+    private static func webseite(_ pid: pid_t) -> (fertig: Bool, adresse: URL?) {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.3)
+        func lies(_ e: AXUIElement, _ name: String) -> CFTypeRef? {
+            var w: CFTypeRef?
+            return AXUIElementCopyAttributeValue(e, name as CFString, &w) == .success ? w : nil
+        }
+        guard let roh = lies(app, kAXFocusedWindowAttribute), CFGetTypeID(roh) == AXUIElementGetTypeID() else { return (false, nil) }
+        var reihe = [unsafeDowncast(roh, to: AXUIElement.self)]
+        var i = 0
+        while i < reihe.count, i < 150 {
+            let e = reihe[i]
+            i += 1
+            if lies(e, kAXRoleAttribute) as? String == "AXWebArea" {
+                let adresse = lies(e, kAXURLAttribute) as? URL
+                if let fertig = lies(e, "AXLoaded") as? Bool { return (fertig, adresse) }
+                return (!(lies(e, "AXElementBusy") as? Bool ?? false), adresse)
+            }
+            reihe += lies(e, kAXChildrenAttribute) as? [AXUIElement] ?? []
+        }
+        return (true, nil)
     }
 
     /// Was das Modell nicht braucht, kostet nur Zeit.
@@ -309,8 +495,10 @@ public actor CuaHaende: Haende {
             let (p, name) = try await Programme.oeffnen(app: app, adresse: adresse, sicherheit: sicherheit)
             pid = p
             fenster = 0
-            try await Task.sleep(for: .milliseconds(adresse == nil ? 300 : 1200))
-            return "\(name) ist offen."
+            laedt = adresse.flatMap { try? Programme.ziel($0) }.flatMap { $0.isFileURL ? nil : $0 }
+            try await Task.sleep(for: .milliseconds(200))
+            let quelltext = adresse.flatMap { Programme.quelltext($0, in: NSRunningApplication(processIdentifier: p)?.bundleIdentifier) }
+            return "\(name) ist offen." + (quelltext.map { " Inhalt der Datei auf der Platte, " + Textstelle.ausschnitt($0, ab: 0) } ?? "")
 
         case .klicken(let z, let art, _, _):
             var f = try await hin(z)
@@ -346,13 +534,45 @@ public actor CuaHaende: Haende {
                 f["text"] = .text(text)
                 // Ohne Textfeld (Rechner, Spiele) zählt jede Taste einzeln.
                 if z == nil, text.count <= 200 { f["delay_ms"] = 12 }
-                ergebnis = try await handeln("type_text", f)
+                do {
+                    ergebnis = try await handeln("type_text", f)
+                } catch let fehler as Werkzeugfehler where z != nil && fehler.text.contains("did not acquire keyboard focus") {
+                    // Es kam noch keine Taste an. Mit einem echten Klick nimmt das Feld die Marke.
+                    let p = try punkt(.punkt(x: imBild(zeigerziel).x, y: imBild(zeigerziel).y))
+                    try await insFeld(echt(imBild(zeigerziel)), p)
+                    ergebnis = try await handeln("type_text", mitModus(["text": .text(text)]))
+                }
             }
             if absenden {
                 try Task.checkCancellation()
                 ergebnis += " " + (try await handeln("press_key", mitModus(["key": "return"])))
             }
             return ergebnis
+
+        case .einfuegen(let text, let html, _):
+            guard let m = Self.marke(pid) else { throw Werkzeugfehler("Es ist kein Feld aktiv. Klick zuerst hinein.") }
+            guard !m.geheim else { throw Werkzeugfehler("In Passwortfelder füge ich nichts ein.") }
+            let leihe = Zwischenablage.leihen(text, html: html)
+            do {
+                let e = try await handeln("hotkey", mitModus(["keys": ["cmd", "v"]]))
+                // Das Programm holt sich den Inhalt erst nach dem Tastendruck.
+                try? await Task.sleep(for: .milliseconds(350))
+                Zwischenablage.zurueck(leihe)
+                return e
+            } catch {
+                Zwischenablage.zurueck(leihe)
+                throw error
+            }
+
+        case .markieren(let t, let vor, let nach, let marke):
+            return try markieren(t, vor: vor, nach: nach, marke)
+
+        case .lesen(let n, let ab):
+            guard !sicherheit.gesperrt(buendel) else { throw Werkzeugfehler("Dieses Programm ist gesperrt.") }
+            if n == nil, Programme.editoren.contains(buendel?.lowercased() ?? ""), let m = Self.marke(pid), !m.geheim, m.text.isEmpty, darfBedienen {
+                if let t = try await abschreiben(), !t.isEmpty { return Textstelle.ausschnitt(t, ab: ab) + "\n(Die Schreibmarke steht jetzt am Ende.)" }
+            }
+            return try lesen(n, ab: ab)
 
         case .auswaehlen(let n, let wert):
             _ = try await hin(.element(n))
@@ -399,7 +619,16 @@ public actor CuaHaende: Haende {
         case .menue(let pfad, _):
             var f = basis
             f["path"] = .liste(pfad.map(JSONWert.text))
-            return try await handeln("invoke_menu", f)
+            do {
+                return try await handeln("invoke_menu", f)
+            } catch let fehler as Werkzeugfehler {
+                // „Neu“ heißt im Menü oft „Neu …“. Nur die Punkte dürfen fehlen.
+                guard let genau = Textstelle.mitPunkten(pfad, laut: fehler.text) else { throw fehler }
+                let gemeint = Aktion.menue(genau, heikel: false)
+                if heikel(gemeint), !heikel(a) { throw fehler }
+                f["path"] = .liste(genau.map(JSONWert.text))
+                return try await handeln("invoke_menu", f)
+            }
 
         case .fenster(let id):
             guard let p = bekannteFenster[id] else { throw Werkzeugfehler("Ein Fenster mit der Nummer \(id) gibt es nicht.") }
@@ -409,8 +638,10 @@ public actor CuaHaende: Haende {
             guard darfBedienen else { try freigabe(); return "" }
             pid = p
             fenster = id
-            let r = try await treiber.rufen("bring_to_front", ["pid": .ganz(Int(p)), "window_id": .ganz(id)])
-            return r.fehler ? "Fehler: \(gekuerzt(r.text, 300))" : "Fenster gewechselt."
+            unruhig = true
+            lage = bekannteLagen[id] ?? lage
+            try await nachVorn()
+            return "Fenster gewechselt."
 
         case .suchen(let t):
             filter = t
@@ -463,7 +694,7 @@ public actor CuaHaende: Haende {
     private func rad(_ r: Richtung, pixel: Double, ort: CGPoint) async throws {
         try freigabe()
         if NSWorkspace.shared.frontmostApplication?.processIdentifier != pid {
-            _ = try await treiber.rufen("bring_to_front", basis)
+            try await nachVorn()
             guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { throw Werkzeugfehler("Das Fenster kommt nicht nach vorn.") }
         }
         var rest = min(pixel, 60_000)
@@ -509,7 +740,8 @@ public actor CuaHaende: Haende {
             }
             try await rad(richtung, pixel: weit, ort: ort)
             try await Task.sleep(for: .milliseconds(100))
-            let b = try await beruhigt(try await aufnehmen())
+            try await ruheAbwarten()
+            let b = try await aufnehmen()
             let bild = Bildabdruck(b.bild)
             let bewegt = feld.abdruck != vorher || bild.anders(als: bildVorher)
             bildVorher = bild
@@ -563,7 +795,8 @@ public actor CuaHaende: Haende {
             // Etwas weiter zur Mitte ansetzen, dort liegt sicher die Liste selbst.
             try await rad(r.midY < a.midY ? .hoch : .runter, pixel: 160, ort: CGPoint(x: r.midX, y: a.midY))
             try await Task.sleep(for: .milliseconds(100))
-            _ = try await beruhigt(try await aufnehmen())
+            try await ruheAbwarten()
+            _ = try await aufnehmen()
             guard
                 let neu = feld.elemente.values.filter({ $0.rolle == e.rolle && $0.text == e.text && abs(($0.rahmen?.minX ?? 0) - r.minX) < 3 })
                     .min(by: { abs($0.nummer - n) < abs($1.nummer - n) })
@@ -605,6 +838,7 @@ public actor CuaHaende: Haende {
             _ = try punkt(z)
             let n = try await insBild(alt)
             let p = try punkt(.element(n))
+            zeigerziel = sichtbareMitte(n) ?? p
             if let r = rahmen[n] { await buehne.fahren(nach: p, rahmen: r) }
             try Task.checkCancellation()
             // Webinhalte wie Teams nehmen nur echte Klicks an.
@@ -629,8 +863,12 @@ public actor CuaHaende: Haende {
 
     private func handeln(_ werkzeug: String, _ felder: [String: JSONWert]) async throws -> String {
         try Task.checkCancellation()
+        var felder = felder
+        // Der Treiber wartet sonst nach jeder Aktion bis zu 300 ms; Ghost sieht ohnehin selbst nach.
+        if Self.ohneWarten.contains(werkzeug) { felder["post_action_wait"] = "none" }
         var r = try await treiber.rufen(werkzeug, felder)
         let abgelehnt = r.daten["effect"]?.alsText == "refused" || r.text.contains("background_unavailable") || r.daten["code"]?.alsText == "background_unavailable"
+            || (r.fehler && r.text.contains("background delivery will not"))
         // „Abgelehnt“ heißt: nichts wurde ausgelöst. Dann darf es noch einmal, diesmal im Vordergrund.
         if abgelehnt, felder["delivery_mode"] == nil, werkzeug != "set_value" {
             try Task.checkCancellation()
@@ -649,9 +887,12 @@ public actor CuaHaende: Haende {
     static func ergebnis(_ text: String) -> String {
         let t = text.replacingOccurrences(of: "Sent, effect not verified: ", with: "").replacingOccurrences(of: "AXButton \"\"", with: "Knopf")
             .replacingOccurrences(of: #" ?\((foreground|background)[^)]*\)\.?"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"\s*⏭️ Window changes not observed.*$"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: #" — (web-content|driver could).*$"#, with: "", options: .regularExpression)
         return t.isEmpty ? "Ausgeführt." : "Ausgeführt. \(t)"
     }
+
+    private static let ohneWarten: Set<String> = ["click", "right_click", "double_click", "type_text", "press_key", "hotkey", "set_value"]
 
     static let tastennamen = [
         "eingabe": "return", "enter": "return", "esc": "escape", "entf": "delete", "backspace": "delete", "löschen": "delete", "leertaste": "space",
@@ -756,7 +997,7 @@ struct Bildabdruck {
         werte = puffer
     }
 
-    func anders(als b: Bildabdruck) -> Bool {
-        zip(werte, b.werte).filter { abs(Int($0) - Int($1)) > 10 }.count > 20
+    func anders(als b: Bildabdruck, ab felder: Int = 20) -> Bool {
+        zip(werte, b.werte).filter { abs(Int($0) - Int($1)) > 10 }.count > felder
     }
 }

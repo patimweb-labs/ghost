@@ -1,7 +1,7 @@
 #!/bin/bash
 # Baut build/Ghost.app für Apple Silicon.  Aufruf: Scripts/bauen.sh [Version]
 set -euo pipefail
-VERSION="${1:-0.1.0}"
+VERSION="${1:-0.2.0}"
 [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] || { echo "Keine gültige Version: $VERSION" >&2; exit 1; }
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$ROOT/build/Ghost.app"
@@ -22,6 +22,7 @@ fi
 cp Vendor/cua-driver/LICENSE "$APP/Contents/Resources/Lizenzen/cua-driver.txt"
 cp Vendor/cua-driver/THIRD_PARTY_NOTICES.md "$APP/Contents/Resources/Lizenzen/cua-driver-Drittanbieter.md"
 cp -R tokens "$APP/Contents/Resources/tokens"
+cp -R programme "$APP/Contents/Resources/programme"
 
 SATZ="$(mktemp -d)/AppIcon.iconset"
 mkdir -p "$SATZ"

@@ -50,7 +50,7 @@ func bedientUndKurz() {
 func katalog() {
     let namen = Aktion.katalog.compactMap { $0["function"]?["name"]?.alsText }
     let erwartet: Set<String> = [
-        "oeffnen", "klicken", "schreiben", "auswaehlen", "taste", "scrollen", "ziehen", "menue", "fenster", "suchen",
+        "oeffnen", "klicken", "schreiben", "auswaehlen", "einfuegen", "markieren", "lesen", "taste", "scrollen", "ziehen", "menue", "fenster", "suchen",
         "zeigen", "warten", "fragen",
     ]
     #expect(Set(namen) == erwartet)

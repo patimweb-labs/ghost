@@ -7,6 +7,8 @@ public struct Sprachgrenze: Sendable {
         case beginn
         /// Zwischenstand, während noch gesprochen wird.
         case zwischen([Float])
+        /// Kurz still. Vielleicht war das schon alles.
+        case pause([Float])
         case ende([Float])
         /// War nur ein Geräusch.
         case verworfen
@@ -17,6 +19,8 @@ public struct Sprachgrenze: Sendable {
 
     /// So lange Stille beendet eine Äußerung.
     public var stilleEnde: Double = 0.75
+    static let pausenlaenge = 0.3
+    private static let pausenrahmen = Int((pausenlaenge * Double(rate) / Double(rahmen)).rounded())
     public private(set) var pegel: Float = 0
     public private(set) var spricht = false
 
@@ -95,6 +99,10 @@ public struct Sprachgrenze: Sendable {
             let genug = lautGesamt >= 5
             leerenNachEnde()
             return genug ? .ende(fertig) : .verworfen
+        }
+        if stilleRahmen == Self.pausenrahmen, lautGesamt >= 5, stilleEnde > Self.pausenlaenge {
+            seitZwischen = 0
+            return .pause(laut)
         }
         if seitZwischen >= 12, istLaut || stilleRahmen == 4 {
             seitZwischen = 0

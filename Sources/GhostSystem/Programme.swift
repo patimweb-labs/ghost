@@ -9,6 +9,21 @@ public enum Programme {
         let namen: [String]
     }
 
+    /// Programme, die eine Datei nur zum Bearbeiten öffnen.
+    static let editoren: Set<String> = [
+        "com.microsoft.vscode", "com.microsoft.vscodeinsiders", "com.todesktop.230313mzl4w4u92", "com.apple.dt.xcode", "com.apple.textedit", "com.sublimetext.4",
+    ]
+
+    /// Der Text einer Datei, die eben in einem Editor aufging. Manche Editoren
+    /// geben ihn sonst nicht her. Verstecktes und Schlüssel bleiben außen vor.
+    static func quelltext(_ adresse: String, in buendel: String?) -> String? {
+        guard editoren.contains(buendel?.lowercased() ?? ""), let url = try? ziel(adresse, imEditor: true), url.isFileURL,
+              !url.lastPathComponent.hasPrefix("."), !["pem", "key", "p12", "env"].contains(url.pathExtension.lowercased()),
+              let groesse = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, groesse < 200_000
+        else { return nil }
+        return try? String(contentsOf: url, encoding: .utf8)
+    }
+
     private static func sammeln() -> [Eintrag] {
         let fm = FileManager.default
         let orte = [
@@ -26,10 +41,24 @@ public enum Programme {
                     if let n = b?.object(forInfoDictionaryKey: k) as? String { namen.append(n) }
                     if let n = b?.localizedInfoDictionary?[k] as? String { namen.append(n) }
                 }
+                namen += b.map(uebersetzt) ?? []
                 liste.append(Eintrag(url: url, buendel: b?.bundleIdentifier, namen: Array(Set(namen))))
             }
         }
         return liste
+    }
+
+    /// Der Name in der Sprache des Nutzers. Das Bündel nennt ihn sonst in der
+    /// Sprache, in der Ghost gerade läuft.
+    private static func uebersetzt(_ b: Bundle) -> [String] {
+        guard let sprache = Locale.preferredLanguages.first?.split(separator: "-").first.map(String.init) else { return [] }
+        var tafel: [String: Any]?
+        if let u = b.url(forResource: "InfoPlist", withExtension: "loctable") {
+            tafel = NSDictionary(contentsOf: u)?[sprache] as? [String: Any]
+        } else if let p = b.path(forResource: "InfoPlist", ofType: "strings", inDirectory: nil, forLocalization: sprache) {
+            tafel = NSDictionary(contentsOfFile: p) as? [String: Any]
+        }
+        return ["CFBundleDisplayName", "CFBundleName"].compactMap { tafel?[$0] as? String }
     }
 
     /// Gesprochene Namen, die auf dem Mac anders heißen.
@@ -73,7 +102,7 @@ public enum Programme {
         let offen: NSRunningApplication
         do {
             if let adresse {
-                let url = try ziel(adresse)
+                let url = try ziel(adresse, imEditor: editoren.contains(eintrag?.buendel?.lowercased() ?? ""))
                 if let e = eintrag {
                     offen = try await NSWorkspace.shared.open([url], withApplicationAt: e.url, configuration: konfiguration)
                 } else {
@@ -94,7 +123,9 @@ public enum Programme {
 
     /// Webadressen und Dokumente ja, Ausführbares nein — sonst könnte eine
     /// Webseite Ghost überreden, ein Skript zu starten.
-    static func ziel(_ adresse: String) throws -> URL {
+    ///
+    /// Ein Editor zeigt Quelltext nur an, dort darf er auch ausführbar sein.
+    static func ziel(_ adresse: String, imEditor: Bool = false) throws -> URL {
         let a = adresse.trimmingCharacters(in: .whitespacesAndNewlines)
         if let url = URL(string: a), let s = url.scheme?.lowercased(), s != "file" {
             guard ["http", "https", "mailto"].contains(s) else { throw Werkzeugfehler("Adressen mit „\(s):“ öffne ich nicht.") }
@@ -106,6 +137,8 @@ public enum Programme {
             var ordner: ObjCBool = false
             guard FileManager.default.fileExists(atPath: url.path, isDirectory: &ordner) else { throw Werkzeugfehler("„\(a)“ gibt es nicht.") }
             let verboten: Set<String> = ["app", "command", "terminal", "tool", "sh", "zsh", "scpt", "applescript", "workflow", "shortcut", "pkg", "mpkg", "dmg", "jar", "py", "webloc", "inetloc", "fileloc"]
+            let quelltext: Set<String> = ["py", "sh", "zsh", "command", "js", "rb", "pl", ""]
+            if imEditor, !ordner.boolValue, quelltext.contains(url.pathExtension.lowercased()) || !verboten.contains(url.pathExtension.lowercased()) { return url }
             if verboten.contains(url.pathExtension.lowercased()) || (!ordner.boolValue && FileManager.default.isExecutableFile(atPath: url.path)) {
                 throw Werkzeugfehler("Ausführbare Dateien öffne ich nicht. Programme bitte mit „app“.")
             }

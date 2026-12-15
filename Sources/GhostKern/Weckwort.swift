@@ -2,7 +2,7 @@ import Foundation
 
 /// Text so, wie ihn Vergleiche brauchen: klein, ohne Satzzeichen, ß als ss.
 public func woerter(_ text: String) -> [String] {
-    text.lowercased()
+    text.replacingOccurrences(of: "\u{00AD}", with: "").lowercased()
         .replacingOccurrences(of: "ß", with: "ss")
         .split { !$0.isLetter && !$0.isNumber }
         .map(String.init)

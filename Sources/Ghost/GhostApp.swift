@@ -66,6 +66,12 @@ final class GhostApp {
     @ObservationIgnored private var lauf: Task<Void, Never>?
     @ObservationIgnored private var laufNummer = 0
     @ObservationIgnored private var nachgereichtes: [String] = []
+    /// Läuft mit dem Auftrag mit; danach steht hier der letzte.
+    @ObservationIgnored private(set) var messung: Messung?
+    @ObservationIgnored private var eingriff = Eingriff()
+    @ObservationIgnored private var vorarbeit: (auftrag: String, haende: CuaHaende, start: Date, task: Task<Vorarbeit, any Error>)?
+    /// Wann der Satz zu Ende gesprochen war, der gerade verarbeitet wird.
+    @ObservationIgnored private var satzende: Date?
     @ObservationIgnored private var warteErlaubnis: CheckedContinuation<Bool, Never>?
     @ObservationIgnored private var warteAuskunft: CheckedContinuation<String, Never>?
     @ObservationIgnored private var verlauf: [JSONWert] = []
@@ -151,39 +157,74 @@ final class GhostApp {
     private func haende() -> CuaHaende? {
         Rechte.gesperrt ? nil : treiber.map {
             CuaHaende(
-                treiber: $0, buehne: regie, sicherheit: Sicherheit(sperrliste: einstellungen.sperrliste, nachfragen: einstellungen.nachfragen), darfBedienen: einstellungen.bedienen)
+                treiber: $0, buehne: regie, sicherheit: Sicherheit(sperrliste: einstellungen.sperrliste, nachfragen: einstellungen.nachfragen), darfBedienen: einstellungen.bedienen, wissen: Wissensablage.lesen())
         }
     }
+
+    func zugegriffen(_ a: Eingriff.Art) { eingriff.merken(a) }
+
+    /// Nach einer kurzen Pause im Satz: schon hinsehen und überlegen. Kommt noch
+    /// etwas nach, wird das weggeworfen. Bewegt wird dabei nichts.
+    private func vorarbeiten(_ gehoert: String) {
+        let e = einstellungen
+        guard e.vorarbeiten, e.bedienen, let auftrag = ablauf.vorab(gehoert), !Rechte.gesperrt, rechte.bedienung, rechte.bildschirm else { return }
+        if let v = vorarbeit, woerter(v.auftrag) == woerter(auftrag) { return }
+        guard let haende = haende() else { return }
+        vorarbeit?.task.cancel()
+        let bisher = Date().timeIntervalSince(verlaufStand) > 300 ? [] : verlauf
+        let datum = Self.datum()
+        vorarbeit = (auftrag, haende, Date(), Task {
+            let agent = Agent(denker: e.denker(try await Schluessel.ausweis(e)), haende: haende, gegenueber: self, hoechstens: e.hoechstensSchritte)
+            return try await agent.vorarbeiten(auftrag, verlauf: bisher, datum: datum, hinweise: e.hinweise)
+        })
+    }
+
+    private static func datum() -> String { Date().formatted(Date.FormatStyle(date: .complete, time: .shortened, locale: Erkenner.sprache)) }
 
     private func beauftragen(_ auftrag: String) {
         anhalten()
         meldung = nil
         laufNummer += 1
+        messung = nil
         let nummer = laufNummer
         guard !Rechte.gesperrt else { return ereignis(.gescheitert("Der Mac ist gesperrt.")) }
-        guard let haende = haende() else { return ereignis(.gescheitert("Die Steuerung fehlt in diesem Bündel.")) }
+        // Passt die Vorarbeit, geht es mit denselben Händen weiter: Nur sie kennen die Nummern.
+        let vorab = vorarbeit.flatMap { woerter($0.auftrag) == woerter(auftrag) && Date().timeIntervalSince($0.start) < 8 ? $0 : nil }
+        if vorab == nil { vorarbeit?.task.cancel() }
+        vorarbeit = nil
+        guard let haende = vorab?.haende ?? haende() else {
+            vorab?.task.cancel()
+            return ereignis(.gescheitert("Die Steuerung fehlt in diesem Bündel."))
+        }
         guard rechte.bedienung, rechte.bildschirm else {
             return ereignis(.gescheitert("Mir fehlen noch Freigaben. Öffne die Einstellungen im Ghost-Menü."))
         }
         let e = einstellungen
         if Date().timeIntervalSince(verlaufStand) > 300 { verlauf = [] }
         let bisher = verlauf
-        let datum = Date().formatted(Date.FormatStyle(date: .complete, time: .shortened, locale: Erkenner.sprache))
+        let datum = Self.datum()
         regie.auf(rahmen: e.leuchtrahmen)
+        messung = Messung(gesprochen: satzende)
         lauf = Task {
             do {
                 let agent = Agent(denker: e.denker(try await Schluessel.ausweis(e)), haende: haende, gegenueber: self, hoechstens: e.hoechstensSchritte)
-                let antwort = try await agent.laufen(auftrag, verlauf: bisher, datum: datum, hinweise: e.hinweise)
+                let fertiges = await withTaskCancellationHandler { try? await vorab?.task.value } onCancel: { vorab?.task.cancel() }
+                try Task.checkCancellation()
+                // Wer nach dem Hinsehen selbst geklickt hat, sieht jetzt etwas anderes.
+                let frisch = vorab.map { !eingriff.veraendert(seit: $0.start) } ?? false
+                let antwort = try await agent.laufen(auftrag, verlauf: bisher, datum: datum, hinweise: e.hinweise, vorarbeit: frisch ? fertiges : nil)
                 guard nummer == laufNummer else { return }
                 verlauf = (verlauf + [
                     ["role": "user", "content": .text("Auftrag: \(auftrag)")], ["role": "assistant", "content": .text(antwort)],
                 ]).suffix(8)
                 verlaufStand = Date()
                 regie.ab()
+                messungBeenden(.fertig)
                 ereignis(.fertig(antwort))
             } catch {
                 guard nummer == laufNummer, !Task.isCancelled else { return }
                 regie.ab()
+                messungBeenden(.gescheitert)
                 ereignis(.gescheitert(error is CancellationError ? "Abgebrochen." : Self.satz(error)))
             }
         }
@@ -193,7 +234,17 @@ final class GhostApp {
         (e as? Modellfehler)?.text ?? (e as? Werkzeugfehler)?.text ?? "Das ging schief: \(e.localizedDescription)"
     }
 
+    private func messungBeenden(_ a: Messung.Ausgang) {
+        guard var m = messung, m.ausgang == .laeuft else { return }
+        m.beenden(a)
+        messung = m
+        beobachter?("(\(m.zeile))")
+        // Eine Messung, die sich nicht sichern lässt, darf den Auftrag nicht stören.
+        try? Messprotokoll.anhaengen(m)
+    }
+
     private func anhalten() {
+        messungBeenden(.abgebrochen)
         laufNummer += 1
         lauf?.cancel()
         lauf = nil
@@ -296,7 +347,8 @@ final class GhostApp {
                     spitze = 0
                 }
             case .zwischen(let t, _): print("zwischen: \(t)")
-            case .satz(let t, _, _): print("gehört: \(t)")
+            case .pause(let t, _): print("pause: \(t)")
+            case .satz(let t, _, _, _): print("gehört: \(t)")
             }
             fflush(stdout)
         }
@@ -306,7 +358,7 @@ final class GhostApp {
             do { try await erkenner.vorbereiten { _ in } } catch { return print(error) }
             let h = Hoerer(erkenner: erkenner) { [weak self] m in
                 guard let self else { return }
-                if case .satz(let t, _, let selbst) = m { print("gehört: \(t)\(selbst ? " (selbst)" : "")") }
+                if case .satz(let t, _, _, let selbst) = m { print("gehört: \(t)\(selbst ? " (selbst)" : "")") }
                 let vorher = ablauf.zustand
                 gehoert(m)
                 if ablauf.zustand != vorher { print("→ \(ablauf.zustand)"); fflush(stdout) }
@@ -353,12 +405,16 @@ final class GhostApp {
             guard uebungen == 0 else { return }
             zwischentext = t
             ereignis(.zwischen(t))
-        case .satz(let t, let beginn, let selbst):
+        case .pause(let t, let selbst):
+            if !selbst, uebungen == 0 { vorarbeiten(t) }
+        case .satz(let t, let beginn, let ende, let selbst):
             zwischentext = ""
             if selbst { return }
             if !t.isEmpty { zuletztGehoert = t }
             if uebungen > 0 { return ueben(t) }
+            satzende = ende
             ereignis(.gehoert(t, beginn: beginn))
+            satzende = nil
         }
     }
 
@@ -568,6 +624,19 @@ extension GhostApp: Gegenueber {
         defer { nachgereichtes = [] }
         return nachgereichtes
     }
+
+    func gemessen(_ p: Messpunkt) async { messung?.merken(p) }
+
+    func platzLassen(vor a: Aktion, seit: Date) async -> Bool {
+        guard a.bewegt else { return false }
+        while !Task.isCancelled {
+            let rest = eingriff.wartezeit(a)
+            if rest <= 0 { break }
+            schritt = "Du bist dran, ich warte."
+            try? await Task.sleep(for: .seconds(rest))
+        }
+        return eingriff.veraendert(seit: seit)
+    }
 }
 
 /// Vom Mikrofonstrom zu erkannten Sätzen. Zwischenstände werden ausgelassen,
@@ -577,7 +646,9 @@ final class Hoerer {
     enum Meldung {
         case pegel(Float)
         case zwischen(String, selbst: Bool)
-        case satz(String, beginn: Date, selbst: Bool)
+        /// Es ist kurz still, vielleicht war das alles.
+        case pause(String, selbst: Bool)
+        case satz(String, beginn: Date, ende: Date, selbst: Bool)
     }
 
     nonisolated let zufuhr: AsyncStream<[Float]>.Continuation
@@ -637,14 +708,22 @@ final class Hoerer {
                     rechnet = false
                     if n == nummer, spricht, !t.isEmpty { melden(.zwischen(t, selbst: s)) }
                 }
+            case .pause(let audio):
+                let n = nummer, s = begannSelbst
+                Task {
+                    let t = (try? await erkenner.erkennen(audio)) ?? ""
+                    if n == nummer, !t.isEmpty { melden(.pause(t, selbst: s)) }
+                }
             case .ende(let audio):
                 // Eine neue Äußerung darf die fertige nicht verdrängen: der Reihe nach.
                 spricht = false
                 let b = beginn, s = begannSelbst, davor = folge
+                // Die Sprechpause am Schluss gehört schon zum Warten.
+                let schluss = Date() - pause
                 folge = Task {
                     await davor?.value
                     let t = (try? await erkenner.erkennen(audio)) ?? ""
-                    melden(.satz(t, beginn: b, selbst: s))
+                    melden(.satz(t, beginn: b, ende: schluss, selbst: s))
                 }
             }
         }

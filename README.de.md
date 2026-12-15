@@ -73,13 +73,26 @@ Anmeldung bei claude.ai nicht. DeepSeek dokumentiert nur API-Schlüssel.
 - **Gesperrte Programme** sieht und bedient Ghost nicht. Passwortverwaltungen sind
   es von Anfang an.
 - **Bei gesperrtem Mac** tut Ghost nichts.
-- **Was den Mac verlässt:** Auftrag, Elementliste und Bild des aktiven Fensters
+- **Was den Mac verlässt:** Auftrag (mit *Vorarbeiten* auch der angefangene Satz,
+  wenn du nach dem Weckwort kurz absetzt), Elementliste und Bild des aktiven Fensters
   gehen an das gewählte Modell. Ton verlässt das Gerät nie.
+- **Was auf dem Mac bleibt:** Zeiten und Schrittzahlen der letzten 200 Aufträge in
+  `~/Library/Application Support/Ghost/messung.jsonl`, ohne Auftragstext und Namen.
+- **Ghost macht Platz:** Greifst du selbst zu Maus oder Tastatur, wartet er und
+  sieht neu hin, bevor er weitermacht.
 - **Schlüssel und Tokens** liegen im Schlüsselbund. Der Schlüssel aus pi wird nur
   gelesen, nie kopiert.
 
 Ghost folgt den Entscheidungen eines Sprachmodells und kann sich irren. Sieh zu,
 wenn es auf etwas ankommt.
+
+## Hinweise je Programm
+
+Kurze Markdown-Dateien in `programme/` sagen dem Modell, wie ein Programm bedient
+werden will. Es bekommt sie, sobald das Programm in einem Auftrag zum ersten Mal
+vorn ist. Eigene kommen nach `~/Library/Application Support/Ghost/programme/` und
+ersetzen die mitgelieferten für dasselbe Programm. Die erste Zeile lautet
+`Für: ` mit der Bündel-ID, danach folgt der Text.
 
 ## Installation
 

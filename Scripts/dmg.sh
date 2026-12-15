@@ -1,7 +1,7 @@
 #!/bin/bash
 # Packt build/Ghost.app in ein DMG.  Aufruf: Scripts/dmg.sh [Version]
 set -euo pipefail
-VERSION="${1:-0.1.0}"
+VERSION="${1:-0.2.0}"
 cd "$(dirname "$0")/.."
 [ "$(lipo -archs build/Ghost.app/Contents/MacOS/Ghost)" = "arm64" ] || { echo "Kein reines Apple-Silicon-Programm." >&2; exit 1; }
 DMG="build/Ghost-$VERSION-macOS-arm64.dmg"

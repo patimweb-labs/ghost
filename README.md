@@ -99,8 +99,13 @@ claude.ai sign-in in third-party apps. DeepSeek documents API keys only.
 - **Blocked programs** are neither read nor operated. Password managers are
   blocked from the start.
 - **A locked Mac stays locked.** Ghost does nothing while the screen is locked.
-- **What leaves your Mac:** your task, the element list and a picture of the
+- **What leaves your Mac:** your task (with *Vorarbeiten* on, also the unfinished
+  sentence when you pause after the wake word), the element list and a picture of the
   active window go to the model you chose. Audio never leaves the device.
+- **What stays on your Mac:** timings and step counts of the last 200 tasks, in
+  `~/Library/Application Support/Ghost/messung.jsonl`. No task text, no names.
+- **It makes room for you.** When you use the mouse or keyboard yourself, Ghost
+  waits, then looks again before it goes on.
 - **Keys and tokens** are kept in the macOS keychain. The key from pi is read
   when needed and never copied.
 
@@ -121,12 +126,26 @@ something matters.
 Releases without a fixed signing certificate lose these permissions with every
 update. The release notes say whether that applies.
 
+## Hints per program
+
+Ghost knows how some programs like to be used, for example that a recipient in
+Outlook has to be clicked. These notes are short Markdown files in `programme/`.
+The model gets one the first time its program comes to the front during a task.
+
+Add your own in `~/Library/Application Support/Ghost/programme/`. They replace
+the built-in note for the same program:
+
+```markdown
+Für: com.example.app
+- New entries are created with Command N.
+```
+
 ## Development
 
 ```bash
 swift test
-Scripts/bauen.sh 0.1.0    # fetches cua-driver, builds build/Ghost.app
-Scripts/dmg.sh 0.1.0      # build/Ghost-0.1.0-macOS-arm64.dmg
+Scripts/bauen.sh 0.2.0    # fetches cua-driver, builds build/Ghost.app
+Scripts/dmg.sh 0.2.0      # build/Ghost-0.2.0-macOS-arm64.dmg
 ```
 
 Run `Scripts/make-signing-identity.sh` once, otherwise macOS forgets the

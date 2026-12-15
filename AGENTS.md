@@ -38,6 +38,7 @@ Sources/GhostSystem  Mikrofon, Spracherkennung, cua-driver, Rechte, Schlüssel, 
 Sources/Ghost        Menüleiste, Bühne, Leiste, Einrichtung
 Tests/               Tests für GhostKern und GhostSystem
 tokens/              Design-Tokens
+programme/           Bedienhinweise je Programm, selbst geschrieben, kurz, ohne Sendekürzel
 Scripts/             Bauen, cua-driver holen, Signatur
 archiv/rust          frühere Fassung
 ```
@@ -46,8 +47,8 @@ archiv/rust          frühere Fassung
 
 ```bash
 swift build && swift test
-Scripts/bauen.sh 0.1.0    # → build/Ghost.app
-Scripts/dmg.sh 0.1.0      # → build/Ghost-0.1.0-macOS-arm64.dmg
+Scripts/bauen.sh 0.2.0    # → build/Ghost.app
+Scripts/dmg.sh 0.2.0      # → build/Ghost-0.2.0-macOS-arm64.dmg
 ```
 
 Release: `RELEASE_NOTES.md` anpassen, Tag `vX.Y.Z` pushen. Den Rest macht

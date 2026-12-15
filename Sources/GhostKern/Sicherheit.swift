@@ -57,6 +57,8 @@ public struct Sicherheit: Sendable, Equatable {
         case .klicken(_, _, let was, let h): return h || wort(was) || wort(beschriftung) || (nachricht && (sendet(was) || sendet(beschriftung)))
         case .menue(let pfad, let h): return h || wort(pfad.last)
         case .schreiben(let t, _, _, let absenden, _, let h): return h || (eingabeZaehlt && (absenden || t.contains(where: \.isNewline)))
+        // Eingefügtes läuft im Terminal Zeile für Zeile los.
+        case .einfuegen(let t, _, let h): return h || (eingabeZaehlt && t.contains(where: \.isNewline))
         case .taste(let k, let h):
             let t = Set(k.lowercased().split(separator: "+").map { $0.trimmingCharacters(in: .whitespaces) })
             let loescht = !t.isDisjoint(with: ["delete", "backspace", "entf"]) && !t.isDisjoint(with: ["cmd", "command"])

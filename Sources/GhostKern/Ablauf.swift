@@ -112,6 +112,21 @@ public struct Ablauf: Sendable {
         }
     }
 
+    /// Wäre das jetzt ein Auftrag fürs Modell? Dann lohnt es, schon vorzuarbeiten.
+    /// Nur was an Ghost gerichtet ist, darf das Gerät verlassen.
+    public func vorab(_ t: String) -> String? {
+        let satz: String
+        switch zustand {
+        case .bereit:
+            guard let r = weckwort.rest(von: t) else { return nil }
+            satz = r
+        case .hoert: satz = weckwort.rest(von: t) ?? t
+        default: return nil
+        }
+        guard woerter(satz).count >= 2, Zuruf.lesen(satz) == nil, Kurzbefehl.lesen(satz) == nil else { return nil }
+        return satz
+    }
+
     public var laeuft: Bool {
         switch zustand {
         case .arbeitet, .fragt: true
