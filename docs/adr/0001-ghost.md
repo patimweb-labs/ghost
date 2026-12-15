@@ -24,6 +24,9 @@ Selbstbestimmung.
    aus `bewegung.js` übernommen; geklickt wird erst, wenn der Zeiger da ist.
    Die Bühne wird für das Bildschirmfoto ausgeblendet, damit Ghost seinen
    eigenen Zeiger nicht sieht.
+   **Zeichnen:** Kreis, Rechteck, Pfeil, Linie und Text über den Bildschirm
+   (wie Skydive: „hier klicken"), blenden nach sechs Sekunden aus; braucht
+   keine Schreibfreigabe.
 5. **Sicherheit zuerst.** `schreiben` standardmäßig aus; Sperrliste gegen die
    App im Vordergrund bei jeder Aktion; Stopp-Flag vor jeder Aktion.
 
