@@ -122,11 +122,20 @@ pub fn anfrage_koerper(
     aufgabe: &str,
     verlauf: &[String],
     bild: &Bild,
+    unfertig: bool,
 ) -> serde_json::Value {
     let mut text = format!(
         "Auftrag: {aufgabe}\nBild: {}×{} Pixel.\n",
         bild.breite, bild.hoehe
     );
+    if unfertig {
+        text.push_str(
+            "Hinweis: Der Auftrag wird gerade noch gesprochen oder geschrieben und ist \
+             möglicherweise nicht vollständig. Wenn schon eine Aktion sicher ist \
+             (klicken, scrollen oder zeichnen), führe sie aus. Wenn nicht, antworte mit \
+             {\"aktion\":\"warten\"}. Tippe im Vorlauf nichts und ziehe nichts.\n",
+        );
+    }
     if !verlauf.is_empty() {
         text.push_str("Bisher:\n");
         for zeile in verlauf {
@@ -155,12 +164,13 @@ pub fn fragen(
     aufgabe: &str,
     verlauf: &[String],
     bild: &Bild,
+    unfertig: bool,
 ) -> Result<String, String> {
     let basis = e.basis_url.trim_end_matches('/');
     if basis.is_empty() {
         return Err("Keine Basis-Adresse eingestellt.".into());
     }
-    let koerper = anfrage_koerper(&e.modell, aufgabe, verlauf, bild);
+    let koerper = anfrage_koerper(&e.modell, aufgabe, verlauf, bild, unfertig);
     let antwort = ureq::post(&format!("{basis}/chat/completions"))
         .set("Authorization", &format!("Bearer {}", e.schluessel.trim()))
         .set("Content-Type", "application/json")

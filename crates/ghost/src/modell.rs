@@ -25,6 +25,10 @@ fn max_schritte_standard() -> u32 {
     MAX_SCHRITTE_STANDARD
 }
 
+fn vorlauf_standard() -> bool {
+    true
+}
+
 /// Alles, was der User einstellt. Wird als JSON abgelegt.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Einstellungen {
@@ -40,6 +44,9 @@ pub struct Einstellungen {
     /// Darf Ghost Maus und Tastatur bedienen? Standard: nein.
     #[serde(default)]
     pub schreiben: bool,
+    /// Schon handeln, während der Auftrag noch getippt/gesprochen wird?
+    #[serde(default = "vorlauf_standard")]
+    pub vorlauf: bool,
     /// Apps (Bundle-IDs), in denen Ghost nichts ändert.
     #[serde(default = "sperrliste_standard")]
     pub sperrliste: Vec<String>,
@@ -56,6 +63,7 @@ impl Default for Einstellungen {
             modell: "deepseek-flash".into(),
             schluessel: String::new(),
             schreiben: false,
+            vorlauf: vorlauf_standard(),
             sperrliste: sperrliste_standard(),
             max_schritte: MAX_SCHRITTE_STANDARD,
         }
@@ -203,6 +211,13 @@ mod tests {
     #[test]
     fn standard_laesst_schreiben_aus() {
         assert!(!Einstellungen::default().schreiben);
+    }
+
+    #[test]
+    fn vorlauf_ist_an_schreiben_bleibt_aus() {
+        let e = Einstellungen::default();
+        assert!(e.vorlauf);
+        assert!(!e.schreiben);
     }
 
     #[test]

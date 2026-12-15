@@ -207,6 +207,18 @@ impl Overlay {
         self.anmerkungen.clear();
         self.gestoppt = false;
     }
+
+    /// Lauf vorbei: Zeiger und Schritt weg, Zeichnungen bleiben bis sie
+    /// ausblenden.
+    pub fn beenden(&mut self) {
+        self.an = false;
+        self.versteckt = false;
+        self.schritt.clear();
+        self.fahrt = None;
+        self.ringe.clear();
+        self.druck = None;
+        self.gestoppt = false;
+    }
 }
 
 fn zeit_seit(beginn: Instant) -> f64 {
@@ -219,7 +231,7 @@ fn farbe_mit_alpha(c: Color32, a: f32) -> Color32 {
 
 /// Die Bühne: Rahmen, Schild, Ringe, Zeiger. Bildschirmgroß, ohne Fokus.
 pub fn buehne(ctx: &egui::Context, o: &Overlay) {
-    if !o.an || o.versteckt {
+    if o.versteckt || (!o.an && o.anmerkungen.is_empty()) {
         return;
     }
     let schirm = ctx

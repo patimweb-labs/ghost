@@ -47,6 +47,10 @@ pub enum Meldung {
     },
     /// Formen auf den Bildschirm zeichnen.
     Zeichnen(Vec<Figur>),
+    /// Vorlauf: Bühne zeigen (ohne dass eine Aufgabe läuft).
+    Vorlauf,
+    /// Vorlauf vorbei.
+    VorlaufFertig,
 }
 
 pub struct App {
@@ -61,6 +65,14 @@ pub struct App {
     ohne_buehne_gezeichnet: bool,
     fahrt_fertig: Option<Sender<()>>,
     ctx: egui::Context,
+    /// Was zuletzt im Auftragsfeld stand (für den Vorlauf).
+    letzte_aufgabe: String,
+    /// Wann sich der Auftrag zuletzt geändert hat.
+    aufgabe_geaendert: Option<Instant>,
+    /// Läuft gerade ein Vorlauf?
+    vorlauf_laeuft: bool,
+    /// Wofür der letzte Vorlauf gestartet wurde.
+    vorlauf_text: String,
 }
 
 impl App {
@@ -84,6 +96,10 @@ impl App {
             ohne_buehne_gezeichnet: false,
             fahrt_fertig: None,
             ctx: ctx.clone(),
+            letzte_aufgabe: String::new(),
+            aufgabe_geaendert: None,
+            vorlauf_laeuft: false,
+            vorlauf_text: String::new(),
         }
     }
 
@@ -96,9 +112,17 @@ impl App {
                     if z.laeuft() {
                         self.overlay.an = true;
                     } else {
-                        self.overlay.zuruecksetzen();
+                        self.overlay.beenden();
                     }
                     self.m.zustand = z;
+                }
+                Meldung::Vorlauf => {
+                    self.overlay.an = true;
+                    ctx.request_repaint();
+                }
+                Meldung::VorlaufFertig => {
+                    self.vorlauf_laeuft = false;
+                    ctx.request_repaint();
                 }
                 Meldung::Schritt {
                     nummer,
@@ -160,7 +184,42 @@ impl App {
                 self.m.freigaben = jetzt;
             }
         }
-        if self.m.zustand.laeuft() || self.overlay.in_bewegung() {
+        // Zeichnungen ausblenden lassen, dann die Bühne zumachen.
+        if !self.m.zustand.laeuft()
+            && !self.vorlauf_laeuft
+            && self.overlay.an
+            && !self.overlay.in_bewegung()
+        {
+            self.overlay.beenden();
+        }
+
+        // Vorlauf: Der Auftrag steht noch halb im Feld — schon mal fragen, ob
+        // eine Aktion sicher ist. Kurz warten, damit nicht jeder Tastendruck
+        // eine Anfrage kostet.
+        if self.m.einstellungen.vorlauf
+            && !self.m.zustand.laeuft()
+            && !self.vorlauf_laeuft
+            && self.m.freigaben.vollstaendig()
+            && !self.m.einstellungen.schluessel.trim().is_empty()
+            && self.m.aufgabe.trim().chars().count() >= 4
+        {
+            let faellig = self
+                .aufgabe_geaendert
+                .is_some_and(|t| t.elapsed() >= Duration::from_millis(700));
+            if faellig && self.vorlauf_text != self.m.aufgabe.trim() {
+                self.vorlauf_text = self.m.aufgabe.trim().to_owned();
+                self.aufgabe_geaendert = None;
+                self.vorlauf_laeuft = true;
+                let aufgabe = self.vorlauf_text.clone();
+                let e = self.m.einstellungen.clone();
+                let stoppen = self.stoppen.clone();
+                let tx = self.tx.clone();
+                let ctx = self.ctx.clone();
+                std::thread::spawn(move || vorlauf_lauf(aufgabe, e, stoppen, tx, ctx));
+            }
+        }
+
+        if self.m.zustand.laeuft() || self.vorlauf_laeuft || self.overlay.in_bewegung() {
             ctx.request_repaint_after(Duration::from_millis(80));
         } else {
             ctx.request_repaint_after(Duration::from_millis(500));
@@ -171,6 +230,10 @@ impl App {
         let ctx = ui.ctx().clone();
         let farben = self.thema_jetzt.farben();
         let aktionen = ansicht::zeichnen(ui, &mut self.m, farben);
+        if self.m.aufgabe != self.letzte_aufgabe {
+            self.letzte_aufgabe = self.m.aufgabe.clone();
+            self.aufgabe_geaendert = Some(Instant::now());
+        }
         for a in aktionen {
             self.aktion(a, &ctx);
         }
@@ -243,6 +306,8 @@ impl App {
         }
         self.m.schritte.clear();
         self.overlay.zuruecksetzen();
+        self.vorlauf_text.clear();
+        self.aufgabe_geaendert = None;
         self.stoppen.store(false, Ordering::Relaxed);
         self.m.zustand = Zustand::Laeuft {
             schritt: 0,
@@ -328,7 +393,7 @@ fn lauf(
         });
         ctx.request_repaint();
 
-        let antwort = match llm::fragen(&e, &aufgabe, &verlauf, &bild) {
+        let antwort = match llm::fragen(&e, &aufgabe, &verlauf, &bild, false) {
             Ok(a) => a,
             Err(fehler) => return melde_fehler(&tx, &ctx, nummer, fehler),
         };
@@ -475,6 +540,52 @@ fn ausfuehren(
         SchrittAktion::Fertig { .. } => {}
     }
     Ok(())
+}
+
+/// Der Vorlauf: ein einziger Blick, ob im halben Satz schon eine sichere
+/// Aktion steckt. Erlaubt sind nur Klicken, Scrollen und Zeichnen; alles
+/// andere heißt „warten“.
+fn vorlauf_lauf(
+    aufgabe: String,
+    e: Einstellungen,
+    stoppen: Arc<AtomicBool>,
+    tx: Sender<Meldung>,
+    ctx: egui::Context,
+) {
+    let _ = tx.send(Meldung::Vorlauf);
+    ctx.request_repaint();
+    let ergebnis = (|| -> Result<(SchrittAktion, Bild), String> {
+        let bild = foto_ohne_buehne(&tx)?;
+        let antwort = llm::fragen(&e, &aufgabe, &[], &bild, true)?;
+        let aktion = llm::aktion_lesen(&antwort)?;
+        Ok((aktion, bild))
+    })();
+    if let Ok((aktion, bild)) = ergebnis {
+        let sicher = matches!(
+            aktion,
+            SchrittAktion::Klicken { .. }
+                | SchrittAktion::Scrollen { .. }
+                | SchrittAktion::Zeichnen { .. }
+        );
+        if sicher && !stoppen.load(Ordering::Relaxed) {
+            let darf = if aktion.schreibt() {
+                e.schreiben
+                    && system::vordergrund_bundle().is_none_or(|b| !gesperrt(&b, &e.sperrliste))
+            } else {
+                true
+            };
+            if darf {
+                let _ = tx.send(Meldung::Schritt {
+                    nummer: 0,
+                    titel: "Vorlauf".into(),
+                    text: aktion.kurz(),
+                });
+                let _ = ausfuehren(&aktion, &bild, &tx, &ctx);
+            }
+        }
+    }
+    let _ = tx.send(Meldung::VorlaufFertig);
+    ctx.request_repaint();
 }
 
 #[cfg(test)]

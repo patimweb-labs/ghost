@@ -298,6 +298,19 @@ fn einstellungen(ui: &mut Ui, m: &mut Modell, f: &Farben, a: &mut Vec<Aktion>) {
             .font(schrift(12.0))
             .color(f.text_faint),
     );
+    ui.add_space(8.0);
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new("Vorlauf (schon handeln, während der Auftrag noch wächst)")
+                .font(schrift(14.0))
+                .color(f.text_default),
+        );
+        let changed =
+            bausteine::schalter(ui, f, &mut m.einstellungen.vorlauf, true, "Vorlauf").changed();
+        if changed {
+            a.push(Aktion::Speichern);
+        }
+    });
     ui.add_space(10.0);
     ui.label(
         RichText::new("Sperrliste (Bundle-IDs, mit Komma getrennt)")
