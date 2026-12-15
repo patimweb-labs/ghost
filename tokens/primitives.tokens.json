@@ -1,0 +1,263 @@
+{
+  "color": {
+    "$type": "color",
+    "neutral": {
+      "1000": {
+        "$value": "#05070A"
+      },
+      "950": {
+        "$value": "#090C10"
+      },
+      "900": {
+        "$value": "#0E1319"
+      },
+      "850": {
+        "$value": "#131A22"
+      },
+      "800": {
+        "$value": "#18202A"
+      },
+      "700": {
+        "$value": "#1F2831"
+      },
+      "600": {
+        "$value": "#2E3A46"
+      },
+      "500": {
+        "$value": "#3E4C5A"
+      },
+      "400": {
+        "$value": "#78838F"
+      },
+      "300": {
+        "$value": "#98A3AF"
+      },
+      "200": {
+        "$value": "#C9C3B7"
+      },
+      "100": {
+        "$value": "#E9E5DC"
+      },
+      "50": {
+        "$value": "#F6F2EA"
+      },
+      "0": {
+        "$value": "#FFFDF8"
+      }
+    },
+    "tuerkis": {
+      "900": {
+        "$value": "#062B27"
+      },
+      "800": {
+        "$value": "#0A4A43"
+      },
+      "700": {
+        "$value": "#0A6E63"
+      },
+      "600": {
+        "$value": "#0B8478"
+      },
+      "500": {
+        "$value": "#16B7A5"
+      },
+      "400": {
+        "$value": "#2EE6C8"
+      },
+      "300": {
+        "$value": "#7CF0DC"
+      }
+    },
+    "orange": {
+      "900": {
+        "$value": "#2E1700"
+      },
+      "800": {
+        "$value": "#6E3A00"
+      },
+      "700": {
+        "$value": "#8F4B00"
+      },
+      "600": {
+        "$value": "#B8640A"
+      },
+      "500": {
+        "$value": "#D97A12"
+      },
+      "400": {
+        "$value": "#F7931E"
+      },
+      "300": {
+        "$value": "#FFB24D"
+      }
+    },
+    "warn": {
+      "strong": {
+        "$value": "#A86A0E"
+      },
+      "default": {
+        "$value": "#F2A63B"
+      }
+    },
+    "error": {
+      "strong": {
+        "$value": "#A8321E"
+      },
+      "default": {
+        "$value": "#D9614A"
+      }
+    },
+    "ok": {
+      "strong": {
+        "$value": "#4F7A2E"
+      },
+      "default": {
+        "$value": "#86B26A"
+      }
+    },
+    "grau": {
+      "0": {
+        "$value": "#FFFFFF"
+      },
+      "50": {
+        "$value": "#F4F4F4"
+      },
+      "100": {
+        "$value": "#EDEDED"
+      },
+      "200": {
+        "$value": "#E2E2E2"
+      },
+      "500": {
+        "$value": "#8A8A8A"
+      },
+      "600": {
+        "$value": "#666666"
+      },
+      "700": {
+        "$value": "#4A4A4A"
+      },
+      "900": {
+        "$value": "#161616"
+      },
+      "950": {
+        "$value": "#0C0C0C"
+      }
+    }
+  },
+  "size": {
+    "kopf": {
+      "$value": "48px"
+    },
+    "seitenleiste": {
+      "$value": "264px"
+    },
+    "aufnahmeknopf": {
+      "$value": "96px"
+    },
+    "ampel-abstand": {
+      "$value": "20px"
+    },
+    "rand": {
+      "$value": "1px"
+    },
+    "chip": {
+      "$value": "30px"
+    },
+    "knopf": {
+      "$value": "34px"
+    },
+    "pille": {
+      "$value": "28px"
+    },
+    "welle-balken": {
+      "$value": "4px"
+    },
+    "welle-luecke": {
+      "$value": "4px"
+    },
+    "welle-hoehe": {
+      "$value": "36px"
+    }
+  },
+  "space": {
+    "0": {
+      "$value": "0px"
+    },
+    "1": {
+      "$value": "4px"
+    },
+    "2": {
+      "$value": "8px"
+    },
+    "3": {
+      "$value": "12px"
+    },
+    "4": {
+      "$value": "16px"
+    },
+    "5": {
+      "$value": "20px"
+    },
+    "6": {
+      "$value": "24px"
+    },
+    "7": {
+      "$value": "28px"
+    },
+    "8": {
+      "$value": "36px"
+    },
+    "9": {
+      "$value": "48px"
+    }
+  },
+  "radius": {
+    "klein": {
+      "$value": "6px"
+    },
+    "knopf": {
+      "$value": "10px"
+    },
+    "karte": {
+      "$value": "12px"
+    },
+    "papier": {
+      "$value": "14px"
+    },
+    "pille": {
+      "$value": "999px"
+    }
+  },
+  "font": {
+    "size": {
+      "xs": {
+        "$value": "11px"
+      },
+      "sm": {
+        "$value": "12px"
+      },
+      "md": {
+        "$value": "13px"
+      },
+      "lg": {
+        "$value": "14px"
+      },
+      "xl": {
+        "$value": "15px"
+      },
+      "titel": {
+        "$value": "17px"
+      },
+      "text": {
+        "$value": "22px"
+      },
+      "uhr": {
+        "$value": "40px"
+      },
+      "held": {
+        "$value": "34px"
+      }
+    }
+  }
+}

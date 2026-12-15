@@ -1,0 +1,101 @@
+{
+  "color": {
+    "$type": "color",
+    "bg": {
+      "canvas": {
+        "$value": "{color.neutral.950}"
+      },
+      "panel": {
+        "$value": "{color.neutral.900}"
+      },
+      "raised": {
+        "$value": "{color.neutral.850}"
+      },
+      "hover": {
+        "$value": "{color.neutral.800}"
+      }
+    },
+    "border": {
+      "subtle": {
+        "$value": "{color.neutral.700}"
+      },
+      "strong": {
+        "$value": "{color.neutral.600}"
+      }
+    },
+    "text": {
+      "default": {
+        "$value": "{color.neutral.100}"
+      },
+      "muted": {
+        "$value": "{color.neutral.300}"
+      },
+      "faint": {
+        "$value": "{color.neutral.400}"
+      },
+      "on-accent": {
+        "$value": "{color.neutral.1000}"
+      }
+    },
+    "haupt": {
+      "normal": {
+        "$value": "{color.neutral.100}"
+      }
+    },
+    "akzent": {
+      "normal": {
+        "$value": "{color.tuerkis.400}"
+      },
+      "hell": {
+        "$value": "{color.tuerkis.300}"
+      },
+      "tief": {
+        "$value": "{color.tuerkis.500}"
+      },
+      "sanft": {
+        "$value": "#2EE6C829"
+      },
+      "schein": {
+        "$value": "#2EE6C859"
+      }
+    },
+    "ok": {
+      "normal": {
+        "$value": "{color.ok.default}"
+      },
+      "sanft": {
+        "$value": "#86B26A24"
+      }
+    },
+    "warnung": {
+      "normal": {
+        "$value": "{color.warn.default}"
+      }
+    },
+    "balken": {
+      "ruhe": {
+        "$value": "#FFFFFF1F"
+      }
+    },
+    "person": {
+      "1": {
+        "$value": "#60A5FA"
+      },
+      "2": {
+        "$value": "#A78BFA"
+      },
+      "3": {
+        "$value": "#E879F9"
+      },
+      "4": {
+        "$value": "#FBBF24"
+      },
+      "5": {
+        "$value": "#FB7185"
+      },
+      "6": {
+        "$value": "#4ADE80"
+      }
+    }
+  }
+}
