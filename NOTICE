@@ -1,0 +1,11 @@
+Ghost bundles third-party work that is licensed separately from this
+source code (MIT, see LICENSE).
+
+cua-driver (MIT), https://github.com/trycua/cua
+  Fetched by Scripts/cua-holen.sh, not part of this repository. Licence and
+  third-party notices are copied into the app bundle.
+
+archiv/rust (no longer built)
+  PhononCoreML.framework, Apache-2.0
+  Inter Tight, SIL Open Font License 1.1
+  Lucide, ISC License

@@ -7,3 +7,6 @@ build.log
 /target/
 /target-*/
 graph-out/
+crates/stimme/phonon-bruecke/.build/
+archiv/rust/target/
+Vendor/cua-driver/

@@ -1,0 +1,23 @@
+{
+  "buehne": {
+    "zeiger": { "$type": "dimension", "$value": "26px" },
+    "schild-x": { "$type": "dimension", "$value": "20px" },
+    "schild-y": { "$type": "dimension", "$value": "22px" },
+    "ring": { "$type": "dimension", "$value": "36px" },
+    "ring-strich": { "$type": "dimension", "$value": "2px" },
+    "kante": { "$type": "dimension", "$value": "3px" },
+    "schein-klein": { "$type": "dimension", "$value": "20px" },
+    "schein-gross": { "$type": "dimension", "$value": "36px" },
+    "leiste-breite": { "$type": "dimension", "$value": "560px" },
+    "leiste-hoehe": { "$type": "dimension", "$value": "260px" },
+    "leiste-abstand": { "$type": "dimension", "$value": "18px" },
+    "leiste-schatten": { "$type": "dimension", "$value": "12px" },
+    "punkt": { "$type": "dimension", "$value": "8px" },
+    "einrichtung-breite": { "$type": "dimension", "$value": "620px" },
+    "einrichtung-hoehe": { "$type": "dimension", "$value": "720px" }
+  },
+  "zeiger": {
+    "rand": { "$type": "color", "$value": "#FFFFFF" },
+    "koerper": { "$type": "color", "$value": "{color.neutral.1000}" }
+  }
+}

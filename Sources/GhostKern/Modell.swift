@@ -1,0 +1,125 @@
+import Foundation
+
+public struct Werkzeugruf: Sendable, Equatable {
+    public let id: String
+    public let name: String
+    public let argumente: JSONWert?
+    public init(id: String, name: String, argumente: JSONWert?) {
+        self.id = id
+        self.name = name
+        self.argumente = argumente
+    }
+}
+
+public struct Modellantwort: Sendable, Equatable {
+    public let text: String
+    public let rufe: [Werkzeugruf]
+    /// Die Nachricht im Wortlaut, für den Verlauf.
+    public let roh: JSONWert
+    public init(text: String, rufe: [Werkzeugruf], roh: JSONWert) {
+        self.text = text
+        self.rufe = rufe
+        self.roh = roh
+    }
+}
+
+public protocol Denker: Sendable {
+    func antworten(_ nachrichten: [JSONWert], werkzeuge: [JSONWert]) async throws -> Modellantwort
+}
+
+public struct Modellfehler: LocalizedError, Equatable {
+    public let text: String
+    public init(_ text: String) { self.text = text }
+    public var errorDescription: String? { text }
+}
+
+/// Chat-Schnittstelle, wie DeepSeek, Mistral und lokale Server sie sprechen.
+public struct ChatModell: Denker {
+    public let adresse: String
+    public let modell: String
+    private let schluessel: String
+    private let sitzung: URLSession
+
+    public init(adresse: String, modell: String, schluessel: String, sitzung: URLSession = .shared) {
+        self.adresse = adresse
+        self.modell = modell
+        self.schluessel = schluessel
+        self.sitzung = sitzung
+    }
+
+    static func ziel(_ adresse: String) throws -> (url: URL, lokal: Bool) {
+        var a = adresse.trimmingCharacters(in: .whitespaces)
+        while a.hasSuffix("/") { a.removeLast() }
+        guard let url = URL(string: a + "/chat/completions"), let host = url.host() else { throw Modellfehler("Die Adresse des Modells stimmt nicht.") }
+        let lokal = ["localhost", "127.0.0.1", "::1"].contains(host)
+        guard url.scheme == "https" || lokal else { throw Modellfehler("Das Modell muss über https erreichbar sein.") }
+        return (url, lokal)
+    }
+
+    func koerper(_ nachrichten: [JSONWert], werkzeuge: [JSONWert]) -> JSONWert {
+        var o: [String: JSONWert] = ["model": .text(modell), "messages": .liste(nachrichten), "max_tokens": 4000, "temperature": 0]
+        if !werkzeuge.isEmpty { o["tools"] = .liste(werkzeuge) }
+        // Für einen Klick zählt die Antwortzeit. Nur DeepSeek kennt das Feld.
+        if adresse.contains("deepseek.com") { o["thinking"] = ["type": "disabled"] }
+        return .objekt(o)
+    }
+
+    public func antworten(_ nachrichten: [JSONWert], werkzeuge: [JSONWert]) async throws -> Modellantwort {
+        let (url, lokal) = try Self.ziel(adresse)
+        var anfrage = URLRequest(url: url, timeoutInterval: 90)
+        anfrage.httpMethod = "POST"
+        anfrage.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        // An lokale Adressen geht der Schlüssel nie.
+        if !lokal {
+            guard !schluessel.isEmpty else { throw Modellfehler("Für das Modell fehlt der Schlüssel.") }
+            anfrage.setValue("Bearer \(schluessel)", forHTTPHeaderField: "Authorization")
+        }
+        anfrage.httpBody = try koerper(nachrichten, werkzeuge: werkzeuge).daten()
+
+        var versuch = 0
+        while true {
+            versuch += 1
+            let daten: Data
+            let antwort: URLResponse
+            do {
+                (daten, antwort) = try await sitzung.data(for: anfrage)
+            } catch {
+                if Task.isCancelled { throw CancellationError() }
+                guard versuch < 3 else { throw Modellfehler("Ich erreiche das Modell nicht.") }
+                try await Task.sleep(for: .milliseconds(400 * versuch))
+                continue
+            }
+            let code = (antwort as? HTTPURLResponse)?.statusCode ?? 0
+            if (200..<300).contains(code) { return try Self.lesen(daten) }
+            if code == 429 || code >= 500, versuch < 3 {
+                try await Task.sleep(for: .seconds(versuch))
+                continue
+            }
+            switch code {
+            case 401, 403: throw Modellfehler("Das Modell nimmt den Schlüssel nicht an.")
+            case 402: throw Modellfehler("Das Guthaben beim Modellanbieter ist aufgebraucht.")
+            case 429: throw Modellfehler("Das Modell ist gerade überlastet.")
+            default:
+                let grund = (try? JSONWert.lesen(daten))?["error"]?["message"]?.alsText ?? "Fehler \(code)"
+                throw Modellfehler("Das Modell lehnt die Anfrage ab: \(gekuerzt(grund, 160))")
+            }
+        }
+    }
+
+    static func lesen(_ daten: Data) throws -> Modellantwort {
+        guard let w = try? JSONWert.lesen(daten), let n = w["choices"]?.alsListe?.first?["message"] else {
+            throw Modellfehler("Die Antwort des Modells ist nicht lesbar.")
+        }
+        let rufe = (n["tool_calls"]?.alsListe ?? []).compactMap { r -> Werkzeugruf? in
+            guard let id = r["id"]?.alsText, let name = r["function"]?["name"]?.alsText else { return nil }
+            let a = r["function"]?["arguments"]
+            // Abgeschnittenes JSON bleibt `nil` und wird dem Modell als Fehler gemeldet.
+            let argumente = a?.alsText.flatMap { try? JSONWert.lesen(Data($0.utf8)) } ?? (a?.alsText == nil ? a : nil)
+            return Werkzeugruf(id: id, name: name, argumente: argumente)
+        }
+        let text = n["content"]?.alsText ?? ""
+        var roh: [String: JSONWert] = ["role": "assistant", "content": .text(text)]
+        if let t = n["tool_calls"], case .liste(let l) = t, !l.isEmpty { roh["tool_calls"] = t }
+        return Modellantwort(text: text.trimmingCharacters(in: .whitespacesAndNewlines), rufe: rufe, roh: .objekt(roh))
+    }
+}

@@ -1,0 +1,19 @@
+[package]
+name = "ghost-stimme"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+authors.workspace = true
+description = "Ghost: zuhören — Mikrofon, Phonon-2.5 auf der Neural Engine, Modell laden (aus Tonfeder)"
+build = "build.rs"
+links = "phononbruecke"
+
+[dependencies]
+anyhow = "1"
+cpal = "0.18"
+sha2 = "0.10"
+ureq = "2"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

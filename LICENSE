@@ -20,6 +20,3 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-The MIT licence covers this source code only. The speech model weights that
-the app downloads are licensed separately: CC-BY-4.0, (c) Fermion Research,
-derived from NVIDIA parakeet-tdt-0.6b-v3. See NOTICE.

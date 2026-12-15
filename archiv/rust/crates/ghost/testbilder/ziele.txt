@@ -1,0 +1,17 @@
+237;234;30;16;Reiter Rechte im hellen Fenster
+314;234;30;16;Reiter Modelle im hellen Fenster
+393;234;30;16;Reiter Stimme im hellen Fenster
+477;234;30;16;Reiter Sicherheit im hellen Fenster
+558;234;30;16;Reiter Ablauf im hellen Fenster
+224;608;20;12;Knopf Hell im hellen Fenster
+280;608;28;12;Knopf Dunkel im hellen Fenster
+341;608;25;12;Knopf Mono im hellen Fenster
+1557;704;30;16;Reiter Rechte im dunklen Fenster
+1634;704;30;16;Reiter Modelle im dunklen Fenster
+1713;704;30;16;Reiter Stimme im dunklen Fenster
+1797;704;30;16;Reiter Sicherheit im dunklen Fenster
+1878;704;30;16;Reiter Ablauf im dunklen Fenster
+1544;1078;20;12;Knopf Hell im dunklen Fenster
+1600;1078;28;12;Knopf Dunkel im dunklen Fenster
+1661;1078;25;12;Knopf Mono im dunklen Fenster
+684;1253;30;16;Knopf Stopp

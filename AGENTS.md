@@ -5,41 +5,46 @@
 
 ## 1. Worum es geht
 
-Der Computer auf Zuruf: Ghost sieht den Bildschirm, fragt ein Modell, was zu
-tun ist, und bedient Maus und Tastatur. Ein eigenes Programm (eigene
-Bündel-ID `de.weppelmann.ghost`), das Aussehen ist das von Tonfeder.
+Der Mac auf Zuruf: Ghost hört auf sein Weckwort, sieht das aktive Fenster,
+fragt ein Modell, was zu tun ist, und bedient Maus und Tastatur. Reine
+macOS-App in Swift (Bündel-ID `de.weppelmann.ghost`). Die Rust-Fassung liegt
+unverändert in `archiv/rust` und wird nicht weiterentwickelt.
 
 ## 2. Nicht verhandelbar
 
-1. **Datenorientiert.** `modell::Modell` ist die einzige Wahrheit, die Ansicht
-   ist `zeichnen(modell) → Aktionen`. Kein Zustand in der Darstellung.
-2. **Zustände als Summentypen** (`Zustand`, `llm::Aktion`, `Bereich`).
-3. **Keine Logik in der Darstellung.** Rechnen in reinen Funktionen mit
-   Unit-Tests (`bewegung`, `bildschirm::Bild::punkt`, `gesperrt`), Ausführen in
-   `logik`.
+1. **Datenorientiert.** `Ablauf` ist die einzige Wahrheit über das Gespräch:
+   Zustand + Ereignis → Zustand + Wirkungen. Kein Zustand in der Darstellung.
+2. **Zustände als Summentypen** (`Zustand`, `Ereignis`, `Wirkung`, `Aktion`).
+3. **Keine Logik in der Darstellung.** Rechnen in reinen Funktionen in
+   `GhostKern` mit Unit-Tests, Ausführen in `GhostSystem`.
 4. **Keine Farben, Größen oder Abstände im Code** — nur Tokens aus `tokens/`.
 5. **Drei Themes:** hell, dunkel, mono.
-6. **Hand-Cursor auf allem Klickbaren** (`bausteine::klickbar`).
-7. **Plattformneutral in der Oberfläche.** `cfg(target_os)` nur in
-   `system/`. Unterschiede kommen als Daten.
-8. **Robust:** kein `unwrap`/`expect` außerhalb von Tests; ein Ergebnis trägt
-   die Nummer seines Laufs und wird verworfen, wenn es veraltet ist.
+6. **Hand-Cursor auf allem Klickbaren.**
+7. **`GhostKern` kennt kein AppKit.** Was macOS braucht, steht in `GhostSystem`.
+8. **Robust:** kein erzwungenes Auspacken außerhalb von Tests; ein Ergebnis
+   trägt die Nummer seines Laufs und wird verworfen, wenn es veraltet ist.
 9. **Tests sind Teil der Lieferung.**
-10. **Sicherheit zuerst:** `schreiben` aus per Default, Sperrliste prüfen,
-    Stopp vor jeder Aktion, Bühne vor dem Bildschirmfoto ausblenden.
+10. **Sicherheit zuerst:** `bedienen` aus per Default, Sperrliste prüfen,
+    Stopp vor jeder Aktion, Rückfrage vor allem, was sich nicht zurückholen
+    lässt. Die Bühne gehört nicht ins Bild fürs Modell. Schlüssel nur im
+    Schlüsselbund oder live aus der Anmeldung von pi, nie in Dateien oder
+    Ausgaben.
 
 ## 3. Struktur
 
 ```
-crates/ghost        Modell, Logik, Ansicht, Bühne (overlay), Bewegung, System (macOS)
-crates/oberflaeche  Themes aus Tokens, Schrift, Icons, Bausteine
-tokens/             Design-Tokens
+Sources/GhostKern    Ablauf, Agent, Aktionen, Blickfeld, Weckwort, Sicherheit (rein)
+Sources/GhostSystem  Mikrofon, Spracherkennung, cua-driver, Rechte, Schlüssel
+Sources/Ghost        Menüleiste, Bühne, Leiste, Einrichtung
+Tests/               Tests für GhostKern
+tokens/              Design-Tokens
+Scripts/             Bauen, cua-driver holen, Signatur
+archiv/rust          frühere Fassung
 ```
 
 ## 4. Befehle
 
 ```bash
-export PATH="$HOME/.rustup/toolchains/1.100.0-aarch64-apple-darwin/bin:$PATH"
-cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
-Scripts/bundle-macos.sh    # → build/Ghost.app
+swift build && swift test
+Scripts/bauen.sh    # → build/Ghost.app
 ```
