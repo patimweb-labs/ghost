@@ -34,5 +34,10 @@ Selbstbestimmung.
 
 - Der Loop ist noch der Screenshot-Loop (1–2 s pro Schritt), nicht Skydives
   Videostrom. Der Unterschied ist das Modell, nicht der Code.
-- Nächste Schritte: Stimme (Tonfeder-Erkennung), Vorlauf (schon handeln, während
-  der Satz noch läuft), Skript-Aufzeichnung, lokaler Grounder.
+- **Vorlauf:** nach 700 ms Tipp-Pause geht der halbe Auftrag an das Modell mit
+  dem Hinweis, dass er unvollständig sein kann; es darf `klicken`, `scrollen`
+  oder `zeichnen` — oder `warten`. Alles andere (tippen, ziehen, fertig) wird
+  im Vorlauf verworfen. Sicherheitsregeln (Schreiben, Sperrliste, Stopp) gelten
+  unverändert.
+- Nächste Schritte: Stimme (Tonfeder-Erkennung), Skript-Aufzeichnung, lokaler
+  Grounder.

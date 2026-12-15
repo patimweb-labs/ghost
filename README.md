@@ -42,7 +42,15 @@ docs/adr/             Entscheidungen
 Scripts/              Bündel, Icon
 ```
 
+## Vorlauf
+
+Während der Auftrag noch getippt (später gesprochen) wird, fragt Ghost nach
+einer kurzen Pause, ob im halben Satz schon eine sichere Aktion steckt.
+Erlaubt sind nur **Klicken, Scrollen, Zeichnen** – alles andere beantwortet das
+Modell mit `warten`. Beim Loslassen/Enter läuft der vollständige Auftrag
+normal weiter. Schalter in den Einstellungen.
+
 ## Noch nicht drin
 
-Stimme (Push-to-Talk, lokale Erkennung), Vorlauf (schon handeln, während der
-Satz noch läuft), Skript-Aufzeichnung, lokaler Grounder.
+Stimme (Push-to-Talk + lokale Erkennung aus Tonfeder), Skript-Aufzeichnung,
+lokaler Grounder.
