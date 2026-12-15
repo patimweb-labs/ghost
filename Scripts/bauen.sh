@@ -1,6 +1,8 @@
 #!/bin/bash
-# Baut build/Ghost.app.
+# Baut build/Ghost.app für Apple Silicon.  Aufruf: Scripts/bauen.sh [Version]
 set -euo pipefail
+VERSION="${1:-0.1.0}"
+[[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] || { echo "Keine gültige Version: $VERSION" >&2; exit 1; }
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$ROOT/build/Ghost.app"
 cd "$ROOT"
@@ -11,7 +13,12 @@ BIN="$(swift build -c release --show-bin-path)/Ghost"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Helpers" "$APP/Contents/Resources/Lizenzen"
 cp "$BIN" "$APP/Contents/MacOS/Ghost"
-cp Vendor/cua-driver/cua-driver "$APP/Contents/Helpers/"
+# Der Treiber kommt für beide Prozessoren; gebraucht wird nur einer.
+if lipo Vendor/cua-driver/cua-driver -verify_arch x86_64 2>/dev/null; then
+    lipo Vendor/cua-driver/cua-driver -thin arm64 -output "$APP/Contents/Helpers/cua-driver"
+else
+    cp Vendor/cua-driver/cua-driver "$APP/Contents/Helpers/"
+fi
 cp Vendor/cua-driver/LICENSE "$APP/Contents/Resources/Lizenzen/cua-driver.txt"
 cp Vendor/cua-driver/THIRD_PARTY_NOTICES.md "$APP/Contents/Resources/Lizenzen/cua-driver-Drittanbieter.md"
 cp -R tokens "$APP/Contents/Resources/tokens"
@@ -24,7 +31,7 @@ for b in 16 32 128 256 512; do
 done
 iconutil -c icns "$SATZ" -o "$APP/Contents/Resources/AppIcon.icns"
 
-cat > "$APP/Contents/Info.plist" <<'PLIST'
+cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -36,8 +43,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <key>CFBundleExecutable</key><string>Ghost</string>
     <key>CFBundleIdentifier</key><string>de.weppelmann.ghost</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>1.0.0</string>
-    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleShortVersionString</key><string>$VERSION</string>
+    <key>CFBundleVersion</key><string>$VERSION</string>
     <key>LSMinimumSystemVersion</key><string>26.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
     <key>LSUIElement</key><true/>

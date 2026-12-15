@@ -27,16 +27,16 @@ unverändert in `archiv/rust` und wird nicht weiterentwickelt.
 10. **Sicherheit zuerst:** `bedienen` aus per Default, Sperrliste prüfen,
     Stopp vor jeder Aktion, Rückfrage vor allem, was sich nicht zurückholen
     lässt. Die Bühne gehört nicht ins Bild fürs Modell. Schlüssel nur im
-    Schlüsselbund oder live aus der Anmeldung von pi, nie in Dateien oder
-    Ausgaben.
+    Schlüsselbund oder live aus der Anmeldung von pi oder `ant`, nie in Dateien
+    oder Ausgaben. Bei gesperrtem Mac passiert nichts.
 
 ## 3. Struktur
 
 ```
 Sources/GhostKern    Ablauf, Agent, Aktionen, Blickfeld, Weckwort, Sicherheit (rein)
-Sources/GhostSystem  Mikrofon, Spracherkennung, cua-driver, Rechte, Schlüssel
+Sources/GhostSystem  Mikrofon, Spracherkennung, cua-driver, Rechte, Schlüssel, Konten
 Sources/Ghost        Menüleiste, Bühne, Leiste, Einrichtung
-Tests/               Tests für GhostKern
+Tests/               Tests für GhostKern und GhostSystem
 tokens/              Design-Tokens
 Scripts/             Bauen, cua-driver holen, Signatur
 archiv/rust          frühere Fassung
@@ -46,5 +46,9 @@ archiv/rust          frühere Fassung
 
 ```bash
 swift build && swift test
-Scripts/bauen.sh    # → build/Ghost.app
+Scripts/bauen.sh 0.1.0    # → build/Ghost.app
+Scripts/dmg.sh 0.1.0      # → build/Ghost-0.1.0-macOS-arm64.dmg
 ```
+
+Release: `RELEASE_NOTES.md` anpassen, Tag `vX.Y.Z` pushen. Den Rest macht
+`.github/workflows/macos-dmg.yml`.

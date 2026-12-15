@@ -276,3 +276,15 @@ func gelesenesBleibt() {
     Agent.alteBlickeStreichen(&n)
     #expect(n[0]["content"]?.alsText?.contains("Anna · Bernd") == true)
 }
+
+@Test("Dreht sich das Modell im Kreis, hört der Lauf früh auf")
+func festgefahrenEndet() async {
+    let denker = DenkerAttrappe((0..<30).map { antwort("", [ruf("r\($0)")]) })
+    let haende = HaendeAttrappe()
+    let agent = Agent(denker: denker, haende: haende, gegenueber: GegenueberAttrappe(), hoechstens: 30)
+    var text = ""
+    do { _ = try await agent.laufen("Mach was", datum: "heute") } catch { text = (error as? Modellfehler)?.text ?? "?" }
+    #expect(text.hasPrefix("Ich komme hier nicht weiter"))
+    #expect(await denker.aufrufe().count == 5)
+    #expect(await haende.ausgefuehrt().count == 2)
+}

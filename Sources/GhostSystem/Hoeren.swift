@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreAudio
 import GhostKern
 import Speech
 
@@ -107,10 +108,30 @@ public final class Mikrofon: @unchecked Sendable {
     private var beobachter: (any NSObjectProtocol)?
     private let an: @Sendable ([Float]) -> Void
     private let gestoert: @Sendable () -> Void
+    private let geraet: String?
 
-    public init(gestoert: @escaping @Sendable () -> Void, _ an: @escaping @Sendable ([Float]) -> Void) {
+    /// Alle Mikrofone; die Kennung bleibt über Neustarts gleich.
+    public static func geraete() -> [(id: String, name: String)] {
+        AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone, .external], mediaType: .audio, position: .unspecified).devices
+            .map { ($0.uniqueID, $0.localizedName) }
+    }
+
+    private static func nummer(_ kennung: String) -> AudioDeviceID? {
+        var adresse = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyTranslateUIDToDevice, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var uid = kennung as CFString
+        var id = AudioDeviceID(kAudioObjectUnknown)
+        var groesse = UInt32(MemoryLayout<AudioDeviceID>.size)
+        let s = withUnsafePointer(to: &uid) {
+            AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &adresse, UInt32(MemoryLayout<CFString>.size), $0, &groesse, &id)
+        }
+        return s == noErr && id != kAudioObjectUnknown ? id : nil
+    }
+
+    public init(geraet: String? = nil, gestoert: @escaping @Sendable () -> Void, _ an: @escaping @Sendable ([Float]) -> Void) {
         self.an = an
         self.gestoert = gestoert
+        self.geraet = geraet
     }
 
     public func starten() { schlange.async { self.neu(versuche: 5) } }
@@ -128,6 +149,11 @@ public final class Mikrofon: @unchecked Sendable {
     private func neu(versuche: Int) {
         ab()
         let m = AVAudioEngine()
+        // Ist das gewählte Mikrofon abgezogen, gilt das von macOS.
+        if let geraet, var id = Self.nummer(geraet), let einheit = m.inputNode.audioUnit {
+            AudioUnitSetProperty(
+                einheit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &id, UInt32(MemoryLayout<AudioDeviceID>.size))
+        }
         let format = m.inputNode.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0,
             let ziel = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Double(Sprachgrenze.rate), channels: 1, interleaved: false),

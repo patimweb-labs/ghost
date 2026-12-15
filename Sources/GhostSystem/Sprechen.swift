@@ -21,12 +21,12 @@ public final class Sprecher: NSObject, AVSpeechSynthesizerDelegate {
             .map { ($0.identifier, $0.name) }
     }
 
-    public func sagen(_ t: String, stimme: String?) {
+    public func sagen(_ t: String, stimme: String?, tempo: Double) {
         guard !t.isEmpty else { return }
         synth.stopSpeaking(at: .immediate)
         let u = AVSpeechUtterance(string: t)
         u.voice = stimme.flatMap { AVSpeechSynthesisVoice(identifier: $0) } ?? Self.stimmen().first.flatMap { AVSpeechSynthesisVoice(identifier: $0.id) }
-        u.rate = 0.54
+        u.rate = Float(tempo)
         text = t
         setzen(true)
         synth.speak(u)

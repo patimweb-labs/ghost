@@ -13,8 +13,12 @@
     "leiste-abstand": { "$type": "dimension", "$value": "18px" },
     "leiste-schatten": { "$type": "dimension", "$value": "12px" },
     "punkt": { "$type": "dimension", "$value": "8px" },
-    "einrichtung-breite": { "$type": "dimension", "$value": "620px" },
-    "einrichtung-hoehe": { "$type": "dimension", "$value": "720px" }
+    "seitenleiste": { "$type": "dimension", "$value": "190px" },
+    "symbol": { "$type": "dimension", "$value": "20px" },
+    "feld-breite": { "$type": "dimension", "$value": "220px" },
+    "text-hoehe": { "$type": "dimension", "$value": "120px" },
+    "einrichtung-breite": { "$type": "dimension", "$value": "820px" },
+    "einrichtung-hoehe": { "$type": "dimension", "$value": "640px" }
   },
   "zeiger": {
     "rand": { "$type": "color", "$value": "#FFFFFF" },

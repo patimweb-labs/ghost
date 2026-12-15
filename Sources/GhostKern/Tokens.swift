@@ -87,6 +87,10 @@ public enum Mass: String, CaseIterable, Sendable {
     case leisteAbstand = "buehne.leiste-abstand"
     case leisteSchatten = "buehne.leiste-schatten"
     case punkt = "buehne.punkt"
+    case leisteSeite = "buehne.seitenleiste"
+    case symbol = "buehne.symbol"
+    case feldBreite = "buehne.feld-breite"
+    case textHoehe = "buehne.text-hoehe"
     case einrichtungBreite = "buehne.einrichtung-breite"
     case einrichtungHoehe = "buehne.einrichtung-hoehe"
 }

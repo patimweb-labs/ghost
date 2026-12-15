@@ -42,7 +42,7 @@ public actor CuaHaende: Haende {
         let app = NSRunningApplication(processIdentifier: pid)?.localizedName ?? ""
         let wo = titel.isEmpty || titel == app ? app : "\(app), „\(titel.components(separatedBy: " | ").prefix(2).joined(separator: ", "))“"
         // Wer etwas abschickt, soll hören, was.
-        guard Sicherheit.istNachrichtenprogramm(buendel), let t = Self.imFeld(pid) else { return wo }
+        guard Sicherheit.istNachrichtenprogramm(buendel, zusaetzlich: sicherheit.nachfragen), let t = Self.imFeld(pid) else { return wo }
         return "\(wo), im Feld steht „\(gekuerzt(t, 160))“"
     }
 
@@ -286,7 +286,7 @@ public actor CuaHaende: Haende {
     public func heikel(_ a: Aktion) -> Bool {
         var text: String?
         if case .klicken(.element(let n), _, _, _) = a { text = beschriftung[n] }
-        return Sicherheit.heikel(a, beschriftung: text, buendel: buendel)
+        return Sicherheit.heikel(a, beschriftung: text, buendel: buendel, nachfragen: sicherheit.nachfragen)
     }
 
     /// Prüft Schalter und Sperrliste. Vor jeder Handlung, auch den kurzen.

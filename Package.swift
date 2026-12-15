@@ -21,5 +21,6 @@ let package = Package(
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
         .testTarget(name: "GhostKernTests", dependencies: ["GhostKern"]),
+        .testTarget(name: "GhostSystemTests", dependencies: ["GhostSystem", "GhostKern"], swiftSettings: [.swiftLanguageMode(.v5)]),
     ]
 )

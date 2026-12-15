@@ -8,6 +8,36 @@ import ServiceManagement
 /// entscheidet `Ablauf`.
 @MainActor @Observable
 final class GhostApp {
+    enum Bereich: String, CaseIterable {
+        case allgemein, hoeren, antworten, modell, sicherheit, freigaben
+
+        var titel: String {
+            switch self {
+            case .allgemein: "Allgemein"
+            case .hoeren: "Hören"
+            case .antworten: "Antworten"
+            case .modell: "Modell"
+            case .sicherheit: "Sicherheit"
+            case .freigaben: "Freigaben"
+            }
+        }
+
+        var symbol: String {
+            switch self {
+            case .allgemein: "gearshape"
+            case .hoeren: "mic"
+            case .antworten: "speaker.wave.2"
+            case .modell: "cpu"
+            case .sicherheit: "lock.shield"
+            case .freigaben: "checkmark.seal"
+            }
+        }
+    }
+    /// Der aufgeschlagene Bereich der Einstellungen.
+    var bereich = Bereich.allgemein
+    /// Was zuletzt verstanden wurde, zum Prüfen in den Einstellungen.
+    private(set) var zuletztGehoert = ""
+
     enum Ohr: Equatable { case aus, laedt(Double), bereit, fehler(String) }
 
     private(set) var ablauf: Ablauf
@@ -20,7 +50,10 @@ final class GhostApp {
     private(set) var schritt = ""
     private(set) var meldung: String?
     private(set) var rechte = (mikrofon: false, bedienung: false, bildschirm: false)
-    private(set) var schluesselDa = false
+    /// Wer angemeldet ist oder dass ein Schlüssel da ist; `nil` heißt: kein Zugang.
+    private(set) var zugangDa: String?
+    private(set) var modelle: [String] = []
+    private(set) var meldetAn = false
     /// So viele Proben des Weckworts fehlen noch.
     private(set) var uebungen = 0
 
@@ -47,11 +80,13 @@ final class GhostApp {
     init() {
         let e = Einstellungsdatei.lesen()
         einstellungen = e
-        ablauf = Ablauf(weckwort: Weckwort(name: e.weckwort, gelernt: e.gelernt))
+        var a = Ablauf(weckwort: Weckwort(name: e.weckwort, gelernt: e.gelernt))
+        a.geduld = e.geduld
+        ablauf = a
         treiber = CuaTreiber.finden().map(CuaTreiber.init(programm:))
-        schluesselDa = Schluessel.lesen(e.anbieter) != nil
-        sprecher.aenderung = { [weak self] an in self?.sprichtSelbst(an) }
+                sprecher.aenderung = { [weak self] an in self?.sprichtSelbst(an) }
         rechtePruefen()
+        zugangPruefen()
         uhr = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
@@ -83,10 +118,16 @@ final class GhostApp {
         case .sagen(let t):
             melden(t)
             beobachter?(t)
-            if einstellungen.spricht { sprecher.sagen(t, stimme: einstellungen.stimme) }
+            if einstellungen.spricht { sprecher.sagen(t, stimme: einstellungen.stimme, tempo: einstellungen.tempo) }
         case .schweigen: sprecher.schweigen()
-        case .ton(let t): NSSound(named: [.gehoert: "Tink", .fertig: "Pop", .fehler: "Basso"][t] ?? "Pop")?.play()
+        case .ton(let t): ton([.gehoert: "Tink", .fertig: "Pop", .fehler: "Basso"][t] ?? "Pop")
         }
+    }
+
+    private func ton(_ name: String) { if einstellungen.toene { NSSound(named: name)?.play() } }
+
+    func stimmeProben() {
+        sprecher.sagen("So klinge ich. Sag einfach, was ich tun soll.", stimme: einstellungen.stimme, tempo: einstellungen.tempo)
     }
 
     private func melden(_ t: String) {
@@ -99,6 +140,7 @@ final class GhostApp {
     }
 
     private func tick() {
+        if ablauf.laeuft, Rechte.gesperrt { ereignis(.stopp) }
         ereignis(.uhr(sprichtNutzer: hoerer?.spricht ?? false))
         ticks += 1
         if ticks % 4 == 0 { rechtePruefen() }
@@ -107,9 +149,9 @@ final class GhostApp {
     // MARK: Arbeiten
 
     private func haende() -> CuaHaende? {
-        treiber.map {
+        Rechte.gesperrt ? nil : treiber.map {
             CuaHaende(
-                treiber: $0, buehne: regie, sicherheit: Sicherheit(sperrliste: einstellungen.sperrliste), darfBedienen: einstellungen.bedienen)
+                treiber: $0, buehne: regie, sicherheit: Sicherheit(sperrliste: einstellungen.sperrliste, nachfragen: einstellungen.nachfragen), darfBedienen: einstellungen.bedienen)
         }
     }
 
@@ -118,21 +160,20 @@ final class GhostApp {
         meldung = nil
         laufNummer += 1
         let nummer = laufNummer
+        guard !Rechte.gesperrt else { return ereignis(.gescheitert("Der Mac ist gesperrt.")) }
         guard let haende = haende() else { return ereignis(.gescheitert("Die Steuerung fehlt in diesem Bündel.")) }
         guard rechte.bedienung, rechte.bildschirm else {
-            return ereignis(.gescheitert("Mir fehlen noch Freigaben. Öffne die Einrichtung im Ghost-Menü."))
+            return ereignis(.gescheitert("Mir fehlen noch Freigaben. Öffne die Einstellungen im Ghost-Menü."))
         }
         let e = einstellungen
-        let schluessel = Schluessel.lesen(e.anbieter) ?? ""
-        let modell = ChatModell(adresse: e.adresse, modell: e.modell, schluessel: schluessel)
         if Date().timeIntervalSince(verlaufStand) > 300 { verlauf = [] }
         let bisher = verlauf
         let datum = Date().formatted(Date.FormatStyle(date: .complete, time: .shortened, locale: Erkenner.sprache))
-        regie.auf()
+        regie.auf(rahmen: e.leuchtrahmen)
         lauf = Task {
-            let agent = Agent(denker: modell, haende: haende, gegenueber: self, hoechstens: e.hoechstensSchritte)
             do {
-                let antwort = try await agent.laufen(auftrag, verlauf: bisher, datum: datum)
+                let agent = Agent(denker: e.denker(try await Schluessel.ausweis(e)), haende: haende, gegenueber: self, hoechstens: e.hoechstensSchritte)
+                let antwort = try await agent.laufen(auftrag, verlauf: bisher, datum: datum, hinweise: e.hinweise)
                 guard nummer == laufNummer else { return }
                 verlauf = (verlauf + [
                     ["role": "user", "content": .text("Auftrag: \(auftrag)")], ["role": "assistant", "content": .text(antwort)],
@@ -174,7 +215,7 @@ final class GhostApp {
                 guard nummer == laufNummer else { return }
                 regie.ab()
                 if gut {
-                    NSSound(named: "Pop")?.play()
+                    ton("Pop")
                 } else {
                     ereignis(.ansModell(Self.wortlaut(k)))
                 }
@@ -231,7 +272,9 @@ final class GhostApp {
             self?.gehoert(m)
         }
         hoerer = h
+        h.pause = einstellungen.sprechpause
         let m = Mikrofon(
+            geraet: einstellungen.mikrofon,
             gestoert: { Task { @MainActor in self.ohr = .fehler("Das Mikrofon liefert keinen Ton.") } },
             { [strom = h.zufuhr] in strom.yield($0) })
         mikrofon = m
@@ -313,6 +356,7 @@ final class GhostApp {
         case .satz(let t, let beginn, let selbst):
             zwischentext = ""
             if selbst { return }
+            if !t.isEmpty { zuletztGehoert = t }
             if uebungen > 0 { return ueben(t) }
             ereignis(.gehoert(t, beginn: beginn))
         }
@@ -332,7 +376,7 @@ final class GhostApp {
         let neu = w.joined(separator: " ")
         if !einstellungen.gelernt.contains(neu) { einstellungen.gelernt.append(neu) }
         uebungen -= 1
-        NSSound(named: "Tink")?.play()
+        ton("Tink")
     }
 
     // MARK: Einrichtung
@@ -341,27 +385,85 @@ final class GhostApp {
         guard einstellungen != alt else { return }
         do { try Einstellungsdatei.sichern(einstellungen) } catch { melden("Die Einstellungen ließen sich nicht sichern.") }
         ablauf.weckwort = Weckwort(name: einstellungen.weckwort, gelernt: einstellungen.gelernt)
-        if einstellungen.anbieter != alt.anbieter { schluesselDa = Schluessel.lesen(einstellungen.anbieter) != nil }
+        ablauf.geduld = einstellungen.geduld
+        hoerer?.pause = einstellungen.sprechpause
+        if einstellungen.mikrofon != alt.mikrofon, mikrofon != nil {
+            hoerenBeenden()
+            Task { await hoerenStarten() }
+        }
+        if einstellungen.anbieter != alt.anbieter || einstellungen.zugang != alt.zugang { zugangPruefen() }
         if !einstellungen.bedienen, alt.bedienen, ablauf.laeuft { ereignis(.stopp) }
+    }
+
+    /// Alles auf Anfang, außer dem, was man mühsam eingerichtet hat.
+    func zuruecksetzen() {
+        var e = Einstellungen()
+        (e.anbieter, e.zugang, e.adresse, e.modell) = (einstellungen.anbieter, einstellungen.zugang, einstellungen.adresse, einstellungen.modell)
+        (e.weckwort, e.gelernt, e.hinweise) = (einstellungen.weckwort, einstellungen.gelernt, einstellungen.hinweise)
+        einstellungen = e
     }
 
     func anbieterWaehlen(_ a: Anbieter) {
         var e = einstellungen
         e.anbieter = a
+        e.zugang = a.zugaenge.first ?? .schluessel
         (e.adresse, e.modell) = a.vorgabe
         einstellungen = e
     }
 
-    func schluesselSichern(_ s: String) {
-        if !Schluessel.sichern(s.trimmingCharacters(in: .whitespacesAndNewlines)) { melden("Der Schlüsselbund nimmt den Schlüssel nicht an.") }
-        schluesselDa = Schluessel.lesen(einstellungen.anbieter) != nil
+    /// Sieht nach, ob der gewählte Zugang steht, und lädt seine Modelle.
+    func zugangPruefen() {
+        zugangDa = nil
+        modelle = []
+        let e = einstellungen
+        Task {
+            let da: String?
+            switch (e.anbieter, e.zugang) {
+            case (.openai, .konto): da = await ChatGPT.shared.wer()
+            case (.claude, .konto): da = (try? await ClaudeKonto.token()) == nil ? nil : "Angemeldet"
+            default: da = Schluessel.lesen(e.anbieter, e.zugang) == nil ? nil : "Schlüssel ist gesichert"
+            }
+            guard e.anbieter == einstellungen.anbieter, e.zugang == einstellungen.zugang else { return }
+            zugangDa = da
+            guard da != nil || e.anbieter == .eigener, let a = try? await Schluessel.ausweis(e), let m = try? await e.modelle(a) else { return }
+            if e.anbieter == einstellungen.anbieter, e.zugang == einstellungen.zugang { modelle = m }
+        }
+    }
+
+    func schluesselSichern(_ s: String) -> String {
+        let gut = Schluessel.sichern(s.trimmingCharacters(in: .whitespacesAndNewlines), einstellungen.anbieter)
+        zugangPruefen()
+        return gut ? "" : "Der Schlüsselbund nimmt den Schlüssel nicht an."
+    }
+
+    /// Öffnet den Browser; liefert eine Meldung für die Einstellungen.
+    func anmelden() async -> String {
+        guard !meldetAn else { return "" }
+        meldetAn = true
+        defer { meldetAn = false }
+        let a = einstellungen.anbieter
+        do {
+            if a == .openai { try await ChatGPT.shared.anmelden() } else { try await ClaudeKonto.anmelden() }
+            zugangPruefen()
+            NSApp.activate()
+            return a == .openai ? "Ghost nutzt jetzt dein ChatGPT-Abo." : "Angemeldet."
+        } catch { return Self.satz(error) }
+    }
+
+    func anmeldenAbbrechen() { Task { await ChatGPT.shared.abbrechen() } }
+
+    func abmelden(vergessen: Bool) async -> String {
+        let gut = await ChatGPT.shared.abmelden(vergessen: vergessen)
+        zugangPruefen()
+        return gut ? "Abgemeldet." : "Hier abgemeldet, ChatGPT hat es aber nicht bestätigt. Trenne Ghost in den ChatGPT-Einstellungen."
     }
 
     /// Prüft den Zugang mit einer Textfrage, ohne Bildschirm.
     func modellPruefen() async -> String {
-        let m = ChatModell(adresse: einstellungen.adresse, modell: einstellungen.modell, schluessel: Schluessel.lesen(einstellungen.anbieter) ?? "")
-        let start = Date()
+        let e = einstellungen
         do {
+            let m = e.denker(try await Schluessel.ausweis(e))
+            let start = Date()
             _ = try await m.antworten([["role": "user", "content": "Antworte nur mit: bereit"]], werkzeuge: [])
             return String(format: "Antwortet in %.1f Sekunden.", locale: Erkenner.sprache, Date().timeIntervalSince(start))
         } catch {
@@ -377,7 +479,7 @@ final class GhostApp {
         if let treiber { Task { await treiber.beenden() } }
     }
 
-    var eingerichtet: Bool { rechte.mikrofon && rechte.bedienung && rechte.bildschirm && einstellungen.bedienen && (schluesselDa || einstellungen.anbieter == .eigener) }
+    var eingerichtet: Bool { rechte.mikrofon && rechte.bedienung && rechte.bildschirm && einstellungen.bedienen && (zugangDa != nil || einstellungen.anbieter == .eigener) }
 
     var beimAnmelden: Bool {
         get { SMAppService.mainApp.status == .enabled }
@@ -485,6 +587,10 @@ final class Hoerer {
         didSet { if oldValue, !selbst { grenze.leeren(); spricht = false; nummer += 1 } }
     }
     private var grenze = Sprachgrenze()
+    var pause: Double {
+        get { grenze.stilleEnde }
+        set { grenze.stilleEnde = newValue }
+    }
     private var beginn = Date()
     private var begannSelbst = false
     private var nummer = 0

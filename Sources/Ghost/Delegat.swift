@@ -11,7 +11,7 @@ final class Delegat: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDe
     private var einrichtung: NSWindow?
     private var schreiben: NSPanel?
     private var waechter: [Any] = []
-    private var befehlAllein: Date?
+    private var tasteAllein: Date?
     private var letztesEsc = Date.distantPast
 
     func applicationDidFinishLaunching(_: Notification) {
@@ -28,7 +28,11 @@ final class Delegat: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDe
         tastenBeobachten()
         #if DEBUG
             if CommandLine.arguments.contains("--mikrofon") { app.beobachter = { print($0); fflush(stdout) } }
-            if CommandLine.arguments.contains("--einrichtung") { return einrichtungZeigen() }
+            if let i = CommandLine.arguments.firstIndex(of: "--einrichtung") {
+                einrichtungZeigen()
+                if i + 1 < CommandLine.arguments.count, let b = GhostApp.Bereich(rawValue: CommandLine.arguments[i + 1]) { app.bereich = b }
+                return
+            }
             if let i = CommandLine.arguments.firstIndex(of: "--stimme") {
                 setlinebuf(stdout)
                 app.beobachter = { print($0) }
@@ -132,7 +136,8 @@ final class Delegat: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDe
         eintrag("Mikrofon", #selector(mikrofon), an: app.ohr != .aus)
         eintrag("Maus und Tastatur benutzen", #selector(bedienen), an: app.einstellungen.bedienen)
         m.addItem(.separator())
-        eintrag("Einrichtung …", #selector(einrichtungZeigen))
+        eintrag("Einstellungen …", #selector(einrichtungZeigen))
+        m.items.last?.keyEquivalent = ","
         eintrag("Ghost beenden", #selector(ende))
     }
 
@@ -144,11 +149,12 @@ final class Delegat: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDe
     }
 
     @objc func einrichtungZeigen() {
+        if !app.eingerichtet { app.bereich = .freigaben }
         if einrichtung == nil {
             let f = NSWindow(
                 contentRect: NSRect(x: 0, y: 0, width: CGFloat.m(.einrichtungBreite), height: CGFloat.m(.einrichtungHoehe)),
                 styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
-            f.title = "Ghost"
+            f.title = "Ghost – Einstellungen"
             f.isReleasedWhenClosed = false
             f.delegate = self
             f.contentView = NSHostingView(rootView: Rahmen(app: app) { Einrichtung(app: self.app) })
@@ -190,7 +196,7 @@ final class Delegat: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDe
 
     // MARK: Tasten
 
-    /// Rechte Befehlstaste kurz antippen: zuhören. Zweimal Esc: anhalten.
+    /// Sprechtaste kurz antippen: zuhören. Zweimal Esc: anhalten.
     private func tastenBeobachten() {
         let w = NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged, .keyDown]) { [weak self] e in
             MainActor.assumeIsolated { self?.taste(e) }
@@ -200,20 +206,26 @@ final class Delegat: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDe
 
     private func taste(_ e: NSEvent) {
         if e.type == .keyDown {
-            befehlAllein = nil
+            tasteAllein = nil
             guard e.keyCode == 53, !e.isARepeat else { return }
             if Date().timeIntervalSince(letztesEsc) < 0.4 { app.ereignis(.stopp) }
             letztesEsc = Date()
             return
         }
-        guard e.keyCode == 54 else {
-            befehlAllein = nil
+        let (code, schalter): (UInt16, NSEvent.ModifierFlags)
+        switch app.einstellungen.sprechtaste {
+        case .rechteBefehl: (code, schalter) = (54, .command)
+        case .rechteWahl: (code, schalter) = (61, .option)
+        case .keine: return
+        }
+        guard e.keyCode == code else {
+            tasteAllein = nil
             return
         }
-        if e.modifierFlags.contains(.command) {
-            befehlAllein = Date()
-        } else if let seit = befehlAllein, Date().timeIntervalSince(seit) < 0.5 {
-            befehlAllein = nil
+        if e.modifierFlags.contains(schalter) {
+            tasteAllein = Date()
+        } else if let seit = tasteAllein, Date().timeIntervalSince(seit) < 0.5 {
+            tasteAllein = nil
             app.ereignis(.sprechtaste)
         }
     }

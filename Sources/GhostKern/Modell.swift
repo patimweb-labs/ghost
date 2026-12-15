@@ -29,7 +29,12 @@ public protocol Denker: Sendable {
 
 public struct Modellfehler: LocalizedError, Equatable {
     public let text: String
-    public init(_ text: String) { self.text = text }
+    /// Antwortcode des Servers, wenn es einen gab.
+    public let code: Int?
+    public init(_ text: String, code: Int? = nil) {
+        self.text = text
+        self.code = code
+    }
     public var errorDescription: String? { text }
 }
 
@@ -47,10 +52,10 @@ public struct ChatModell: Denker {
         self.sitzung = sitzung
     }
 
-    static func ziel(_ adresse: String) throws -> (url: URL, lokal: Bool) {
+    static func ziel(_ adresse: String, pfad: String = "/chat/completions") throws -> (url: URL, lokal: Bool) {
         var a = adresse.trimmingCharacters(in: .whitespaces)
         while a.hasSuffix("/") { a.removeLast() }
-        guard let url = URL(string: a + "/chat/completions"), let host = url.host() else { throw Modellfehler("Die Adresse des Modells stimmt nicht.") }
+        guard let url = URL(string: a + pfad), let host = url.host() else { throw Modellfehler("Die Adresse des Modells stimmt nicht.") }
         let lokal = ["localhost", "127.0.0.1", "::1"].contains(host)
         guard url.scheme == "https" || lokal else { throw Modellfehler("Das Modell muss über https erreichbar sein.") }
         return (url, lokal)
@@ -76,34 +81,7 @@ public struct ChatModell: Denker {
         }
         anfrage.httpBody = try koerper(nachrichten, werkzeuge: werkzeuge).daten()
 
-        var versuch = 0
-        while true {
-            versuch += 1
-            let daten: Data
-            let antwort: URLResponse
-            do {
-                (daten, antwort) = try await sitzung.data(for: anfrage)
-            } catch {
-                if Task.isCancelled { throw CancellationError() }
-                guard versuch < 3 else { throw Modellfehler("Ich erreiche das Modell nicht.") }
-                try await Task.sleep(for: .milliseconds(400 * versuch))
-                continue
-            }
-            let code = (antwort as? HTTPURLResponse)?.statusCode ?? 0
-            if (200..<300).contains(code) { return try Self.lesen(daten) }
-            if code == 429 || code >= 500, versuch < 3 {
-                try await Task.sleep(for: .seconds(versuch))
-                continue
-            }
-            switch code {
-            case 401, 403: throw Modellfehler("Das Modell nimmt den Schlüssel nicht an.")
-            case 402: throw Modellfehler("Das Guthaben beim Modellanbieter ist aufgebraucht.")
-            case 429: throw Modellfehler("Das Modell ist gerade überlastet.")
-            default:
-                let grund = (try? JSONWert.lesen(daten))?["error"]?["message"]?.alsText ?? "Fehler \(code)"
-                throw Modellfehler("Das Modell lehnt die Anfrage ab: \(gekuerzt(grund, 160))")
-            }
-        }
+        return try Self.lesen(await Leitung.senden(anfrage, sitzung))
     }
 
     static func lesen(_ daten: Data) throws -> Modellantwort {
@@ -121,5 +99,93 @@ public struct ChatModell: Denker {
         var roh: [String: JSONWert] = ["role": "assistant", "content": .text(text)]
         if let t = n["tool_calls"], case .liste(let l) = t, !l.isEmpty { roh["tool_calls"] = t }
         return Modellantwort(text: text.trimmingCharacters(in: .whitespacesAndNewlines), rufe: rufe, roh: .objekt(roh))
+    }
+}
+
+/// Schickt Anfragen und übersetzt Fehler. Wiederholt nur, was vorübergeht.
+enum Leitung {
+    static func senden(_ anfrage: URLRequest, _ sitzung: URLSession) async throws -> Data {
+        var versuch = 0
+        while true {
+            versuch += 1
+            let daten: Data
+            let antwort: URLResponse
+            do {
+                (daten, antwort) = try await sitzung.data(for: anfrage)
+            } catch {
+                if Task.isCancelled { throw CancellationError() }
+                guard versuch < 3 else { throw Modellfehler("Ich erreiche das Modell nicht.") }
+                try await Task.sleep(for: .milliseconds(400 * versuch))
+                continue
+            }
+            let code = (antwort as? HTTPURLResponse)?.statusCode ?? 0
+            if (200..<300).contains(code) { return daten }
+            let w = try? JSONWert.lesen(daten)
+            let kennung = w?["error"]?["code"]?.alsText ?? ""
+            let grund = w?["error"]?["message"]?.alsText ?? w?["detail"]?.alsText ?? "Fehler \(code)"
+            if let f = bekannt(kennung, grund) { throw Modellfehler(f, code: code) }
+            if code == 429 || code >= 500, versuch < 3 {
+                try await Task.sleep(for: .seconds(versuch))
+                continue
+            }
+            switch code {
+            case 401, 403: throw Modellfehler("Das Modell nimmt den Schlüssel nicht an.", code: code)
+            case 402: throw Modellfehler("Das Guthaben beim Modellanbieter ist aufgebraucht.", code: code)
+            case 429: throw Modellfehler("Das Modell ist gerade überlastet.", code: code)
+            default: throw Modellfehler("Das Modell lehnt die Anfrage ab: \(gekuerzt(grund, 160))", code: code)
+            }
+        }
+    }
+
+    static func bekannt(_ kennung: String, _ grund: String) -> String? {
+        switch kennung {
+        case "insufficient_quota": "Das Guthaben beim Modellanbieter ist aufgebraucht."
+        case "subscription_sharing_usage_limit_exceeded": "Dein ChatGPT-Kontingent für Ghost ist erreicht. In den ChatGPT-Einstellungen unter Nutzung kannst du es ansehen und ändern."
+        case "subscription_sharing_user_not_eligible": "Mit diesem ChatGPT-Konto geht das nicht. Nimm ein anderes Konto oder einen API-Schlüssel."
+        case "subscription_sharing_invalid_user": "Die Anmeldung bei ChatGPT gilt nicht mehr. Melde dich in den Einstellungen neu an."
+        default: grund.contains("credit balance is too low") ? "Das Guthaben beim Modellanbieter ist aufgebraucht." : nil
+        }
+    }
+}
+
+/// Was beim Anbieter vorgezeigt wird: Schlüssel oder Token einer Anmeldung.
+public enum Ausweis: Sendable, Equatable {
+    case schluessel(String)
+    case konto(String)
+
+    var wert: String {
+        switch self {
+        case .schluessel(let s), .konto(let s): s
+        }
+    }
+}
+
+extension Einstellungen {
+    /// Nur eine eigene Adresse ist frei wählbar, sonst ginge ein Schlüssel an den falschen Server.
+    public var ziel: String { anbieter == .eigener ? adresse : anbieter.vorgabe.adresse }
+
+    public func denker(_ ausweis: Ausweis, sitzung: URLSession = .shared) -> any Denker {
+        switch anbieter {
+        case .claude: ClaudeModell(adresse: ziel, modell: modell, ausweis: ausweis, sitzung: sitzung)
+        case .openai: ResponsesModell(adresse: ziel, modell: modell, ausweis: ausweis, sitzung: sitzung)
+        case .deepseek, .mistral, .eigener: ChatModell(adresse: ziel, modell: modell, schluessel: ausweis.wert, sitzung: sitzung)
+        }
+    }
+
+    /// Die Modelle, die der Anbieter diesem Zugang anbietet.
+    public func modelle(_ ausweis: Ausweis, sitzung: URLSession = .shared) async throws -> [String] {
+        let (url, lokal) = try ChatModell.ziel(ziel, pfad: anbieter == .claude ? "/models?limit=100" : "/models")
+        var a = URLRequest(url: url, timeoutInterval: 20)
+        if anbieter == .claude { ClaudeModell.ausweisen(&a, ausweis) } else if !lokal, !ausweis.wert.isEmpty {
+            a.setValue("Bearer \(ausweis.wert)", forHTTPHeaderField: "Authorization")
+        }
+        return Self.modelle(in: try await Leitung.senden(a, sitzung))
+    }
+
+    static func modelle(in daten: Data) -> [String] {
+        guard let w = try? JSONWert.lesen(daten) else { return [] }
+        // Mit ChatGPT-Konto kommt eine andere Liste als mit Schlüssel.
+        if let m = w["models"]?.alsListe { return m.filter { $0["visibility"]?.alsText == "list" }.compactMap { $0["slug"]?.alsText } }
+        return (w["data"]?.alsListe ?? []).compactMap { $0["id"]?.alsText }
     }
 }

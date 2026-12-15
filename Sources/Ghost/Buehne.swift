@@ -26,6 +26,7 @@ final class Buehnenbild {
 final class Buehnenregie: Buehne {
     let bild = Buehnenbild()
     private var hinweisAus: Task<Void, Never>?
+    private var laeuft = false
 
     func fahren(nach: CGPoint, rahmen: CGRect?) async {
         hinweisAus?.cancel()
@@ -67,13 +68,17 @@ final class Buehnenregie: Buehne {
             guard !Task.isCancelled else { return }
             bild.hinweis = nil
             bild.markierung = nil
-            if !bild.rahmenAn { bild.zeiger = nil }
+            if !laeuft { bild.zeiger = nil }
         }
     }
 
-    func auf() { bild.rahmenAn = true }
+    func auf(rahmen: Bool) {
+        laeuft = true
+        bild.rahmenAn = rahmen
+    }
 
     func ab() {
+        laeuft = false
         bild.rahmenAn = false
         bild.ringe = []
         // Ein Hinweis („hier ist es“) darf den Auftrag überleben.
