@@ -227,7 +227,10 @@ final class Delegat: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDe
             guard Self.echt(e) else { return }
             app.zugegriffen(.taste)
             guard e.keyCode == 53, !e.isARepeat else { return }
-            if Date().timeIntervalSince(letztesEsc) < 0.4 { app.ereignis(.stopp) }
+            if Date().timeIntervalSince(letztesEsc) < 0.4 {
+                app.regie.wischen()
+                app.ereignis(.stopp)
+            }
             letztesEsc = Date()
             return
         }

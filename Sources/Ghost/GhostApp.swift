@@ -161,7 +161,11 @@ final class GhostApp {
         }
     }
 
-    func zugegriffen(_ a: Eingriff.Art) { eingriff.merken(a) }
+    func zugegriffen(_ a: Eingriff.Art) {
+        eingriff.merken(a)
+        // Nach einem Klick oder Scrollen zeigt die Zeichnung womöglich auf etwas anderes.
+        if a == .klick { regie.wischen() }
+    }
 
     /// Nach einer kurzen Pause im Satz: schon hinsehen und überlegen. Kommt noch
     /// etwas nach, wird das weggeworfen. Bewegt wird dabei nichts.
@@ -203,6 +207,7 @@ final class GhostApp {
         if Date().timeIntervalSince(verlaufStand) > 300 { verlauf = [] }
         let bisher = verlauf
         let datum = Self.datum()
+        regie.tempo = e.handtempo.faktor
         regie.auf(rahmen: e.leuchtrahmen)
         messung = Messung(gesprochen: satzende)
         lauf = Task {
@@ -253,6 +258,7 @@ final class GhostApp {
         warteErlaubnis = nil
         warteAuskunft?.resume(returning: "")
         warteAuskunft = nil
+        regie.wischen()
         regie.ab()
     }
 

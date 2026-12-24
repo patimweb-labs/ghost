@@ -14,6 +14,12 @@ final class Buehnenbild {
     var ringe: [Ring] = []
     var markierung: CGRect?
     var hinweis: String?
+    var anmerkungen: [Gezeichnet] = []
+
+    struct Gezeichnet: Identifiable {
+        let id = UUID()
+        let was: Anmerkung
+    }
 
     struct Ring: Identifiable {
         let id = UUID()
@@ -27,6 +33,9 @@ final class Buehnenregie: Buehne {
     let bild = Buehnenbild()
     private var hinweisAus: Task<Void, Never>?
     private var laeuft = false
+    private var wischer: Task<Void, Never>?
+    /// Aus den Einstellungen: kleiner heißt flotter.
+    var tempo = 1.0
 
     func fahren(nach: CGPoint, rahmen: CGRect?) async {
         hinweisAus?.cancel()
@@ -35,7 +44,7 @@ final class Buehnenregie: Buehne {
         let maus = NSEvent.mouseLocation
         let hoehe = NSScreen.screens.first?.frame.height ?? 0
         let von = bild.zeiger ?? CGPoint(x: maus.x, y: hoehe - maus.y)
-        let dauer = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : Bewegung.dauer(von: von, nach: nach)
+        let dauer = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : Bewegung.dauer(von: von, nach: nach) * tempo
         let start = ContinuousClock.now
         while dauer > 0, !Task.isCancelled {
             let t = (ContinuousClock.now - start) / .seconds(dauer)
@@ -70,6 +79,26 @@ final class Buehnenregie: Buehne {
             bild.markierung = nil
             if !laeuft { bild.zeiger = nil }
         }
+    }
+
+    func folgen(_ ort: CGPoint) async { bild.zeiger = ort }
+
+    func zeichnen(_ a: Anmerkung) async {
+        bild.markierung = nil
+        bild.anmerkungen.append(.init(was: a))
+        wischer?.cancel()
+        // Vergessene Zeichnungen sollen nicht den Bildschirm verstellen.
+        wischer = Task {
+            try? await Task.sleep(for: .seconds(90))
+            if !Task.isCancelled { wischen() }
+        }
+    }
+
+    func wegwischen() async { wischen() }
+
+    func wischen() {
+        wischer?.cancel()
+        if !bild.anmerkungen.isEmpty { bild.anmerkungen = [] }
     }
 
     func auf(rahmen: Bool) {
@@ -164,6 +193,47 @@ private struct Schild: View {
     }
 }
 
+private struct Linien: Shape {
+    let linien: [[CGPoint]]
+    let ecke: CGPoint
+
+    func path(in _: CGRect) -> Path {
+        var w = Path()
+        for l in linien { w.addLines(l.map { CGPoint(x: $0.x - ecke.x, y: $0.y - ecke.y) }) }
+        return w
+    }
+}
+
+/// Eine Anmerkung zeichnet sich wie von Hand. Der helle Rand hält sie auf jedem Grund lesbar.
+private struct AnmerkungAnsicht: View {
+    let a: Anmerkung
+    let ecke: CGPoint
+    @Environment(\.thema) private var t
+    @Environment(\.accessibilityReduceMotion) private var ruhig
+    @State private var weit = 0.0
+
+    var body: some View {
+        let l = Linien(linien: a.linien, ecke: ecke).trim(from: 0, to: weit)
+        let strich = CGFloat.m(.kante) + .m(.ringStrich)
+        ZStack(alignment: .topLeading) {
+            l.stroke(t(.zeigerRand), style: StrokeStyle(lineWidth: strich + 2 * .m(.ringStrich), lineCap: .round, lineJoin: .round))
+            l.stroke(t(.akzent), style: StrokeStyle(lineWidth: strich, lineCap: .round, lineJoin: .round))
+            if let text = a.text {
+                Text(text)
+                    .font(.ghost(.schriftGross, .semibold))
+                    .foregroundStyle(t(.aufAkzent))
+                    .padding(.horizontal, .m(.a3)).padding(.vertical, .m(.a2))
+                    .background(t(.akzent))
+                    .frame(maxWidth: .m(.feldBreite), alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .opacity(weit)
+                    .offset(x: a.textort.x - ecke.x, y: a.textort.y - ecke.y)
+            }
+        }
+        .onAppear { withAnimation(ruhig ? nil : .easeOut(duration: 0.5)) { weit = 1 } }
+    }
+}
+
 private struct RingAnsicht: View {
     @Environment(\.thema) private var t
     @State private var gross = false
@@ -216,6 +286,7 @@ struct BuehnenAnsicht: View {
                     .frame(width: m.width, height: m.height)
                     .offset(x: m.minX - ecke.x, y: m.minY - ecke.y)
             }
+            ForEach(bild.anmerkungen) { AnmerkungAnsicht(a: $0.was, ecke: ecke) }
             ForEach(bild.ringe) { r in
                 RingAnsicht().offset(x: r.ort.x - ecke.x - .m(.ring) / 2, y: r.ort.y - ecke.y - .m(.ring) / 2)
             }

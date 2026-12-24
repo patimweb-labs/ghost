@@ -29,7 +29,7 @@ public struct Eingriff: Sendable, Equatable {
         guard a.bewegt else { return 0 }
         var bis = max(klick + Self.nachKlick, taste + Self.nachTaste)
         switch a {
-        case .klicken, .ziehen, .scrollen: bis = max(bis, bewegung + Self.nachBewegung)
+        case .klicken, .ziehen, .malen, .scrollen: bis = max(bis, bewegung + Self.nachBewegung)
         default: break
         }
         return max(0, bis.timeIntervalSince(jetzt))

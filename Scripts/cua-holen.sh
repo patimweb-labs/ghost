@@ -1,8 +1,8 @@
 #!/bin/bash
 # Holt cua-driver (MIT) in fester Fassung nach Vendor/ und prüft die Summe.
 set -euo pipefail
-VERSION="0.76.3"
-SUMME="b4b5601b61bf9320120c1c192c2bc32b453a60c3b9edc9280c9aacef7249211c"
+VERSION="0.82.1"
+SUMME="cee062a47806f6b38ede6dba5847e2f6060712675478a26e67ef3a2c9abc0a8e"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ZIEL="$ROOT/Vendor/cua-driver"
 [ "$(cat "$ZIEL/VERSION" 2>/dev/null)" = "$VERSION" ] && [ -x "$ZIEL/cua-driver" ] && exit 0

@@ -36,6 +36,8 @@ gewirkt hat. Dafür braucht es keine Anbindung und keine Erweiterung.
 | „Stopp“ | hält sofort an |
 | „Ja“ / „Nein“ | antwortet auf eine Rückfrage, Schweigen heißt nein |
 | „Hey Ghost, Diktat“ … „Diktat Ende“ | schreibt mit, wo die Schreibmarke steht |
+| „Hey Ghost, zeig mir, wie ich …“ | zeichnet Kreise, Pfeile und Notizen auf den Bildschirm, ohne zu klicken |
+| „Hey Ghost, mal mir eine Katze“ | malt mit dem Zeiger im offenen Malprogramm |
 | „Hey Ghost, geh schlafen“ / „wach auf“ | hört weg und wieder hin |
 
 Ohne Weckwort: rechte Befehlstaste kurz antippen. Zweimal Esc hält auch an.
@@ -70,6 +72,9 @@ Anmeldung bei claude.ai nicht. DeepSeek dokumentiert nur API-Schlüssel.
   Nachrichtenprogrammen und vor Befehlen im Terminal. In Webseiten hängt sie davon
   ab, dass das Modell den Schritt als heikel meldet. Trag deinen Browser in die
   Liste ein, wenn du immer gefragt werden willst.
+- **Fernfenster** wie Citrix liest Ghost mit Texterkennung auf dem Mac. Dort fragt er
+  auch vor dem Sichern und Buchen. Ob Text im richtigen Feld steht, kann er in
+  solchen Fenstern nicht prüfen.
 - **Gesperrte Programme** sieht und bedient Ghost nicht. Passwortverwaltungen sind
   es von Anfang an.
 - **Bei gesperrtem Mac** tut Ghost nichts.

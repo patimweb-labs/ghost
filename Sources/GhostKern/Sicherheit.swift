@@ -42,13 +42,35 @@ public struct Sicherheit: Sendable, Equatable {
         return !Set(woerter(t)).isDisjoint(with: ["senden", "absenden", "abschicken", "schicken", "send", "antworten", "posten"])
     }
 
+    /// Im Bild eines anderen Rechners sieht Ghost nicht, was ein Knopf auslöst. Dort zählt schon das Sichern.
+    private static let fernWoerter: Set<String> = ["sichern", "speichern", "buchen", "verbuchen", "freigeben", "senden", "save", "post", "submit"]
+
+    /// Was Ghost auch mit Zustimmung nicht tut: Befehle, nach denen nichts mehr da ist.
+    public static func verboten(_ a: Aktion, buendel: String?) -> String? {
+        guard kommandozeilen.contains(buendel?.lowercased() ?? "") || Fernfenster.ist(buendel) else { return nil }
+        let text: String
+        switch a {
+        case .schreiben(let t, _, _, _, _, _), .einfuegen(let t, _, _): text = t.lowercased()
+        default: return nil
+        }
+        let muster = [
+            // rm -rf auf die Wurzel oder das Benutzerverzeichnis selbst.
+            #"\brm\s+(-\S+\s+)*-\S*[rf]\S*\s+(-\S+\s+)*["']?(/|~/?|\$home/?)["']?(/?\*)?\s*($|[;&|\n])"#,
+            #":\s*\(\s*\)\s*\{\s*:\s*\|\s*:"#,
+            #"\bdd\b[^\n]*\bof=/dev/r?disk"#,
+            #"\bdiskutil\s+(erasedisk|zerodisk|secureerase)"#,
+        ]
+        return muster.contains { text.range(of: $0, options: .regularExpression) != nil } ? "Diesen Befehl führe ich nicht aus, er würde Daten unwiderruflich löschen. Das muss der Nutzer selbst tun." : nil
+    }
+
     /// Muss der Nutzer vorher zustimmen? Das Modell sagt es selbst; die Wörter
     /// fangen ab, was es vergisst. `beschriftung` ist, was wirklich am Ziel steht.
     public static func heikel(_ a: Aktion, beschriftung: String?, buendel: String?, nachfragen: [String] = []) -> Bool {
+        let fern = Fernfenster.ist(buendel)
         func wort(_ t: String?) -> Bool {
             // Im Rechner löscht „Löschen“ nur eine Ziffer.
             guard let t, buendel != "com.apple.calculator" else { return false }
-            return woerter(t).contains { w in heikleWoerter.contains(w) || heikleStaemme.contains { w.hasPrefix($0) } }
+            return woerter(t).contains { w in heikleWoerter.contains(w) || heikleStaemme.contains { w.hasPrefix($0) } || (fern && fernWoerter.contains(w)) }
         }
         let nachricht = istNachrichtenprogramm(buendel, zusaetzlich: nachfragen)
         /// Eingabe führt hier etwas aus, das sich nicht zurückholen lässt.
@@ -60,11 +82,13 @@ public struct Sicherheit: Sendable, Equatable {
         // Eingefügtes läuft im Terminal Zeile für Zeile los.
         case .einfuegen(let t, _, let h): return h || (eingabeZaehlt && t.contains(where: \.isNewline))
         case .taste(let k, let h):
-            let t = Set(k.lowercased().split(separator: "+").map { $0.trimmingCharacters(in: .whitespaces) })
-            let loescht = !t.isDisjoint(with: ["delete", "backspace", "entf"]) && !t.isDisjoint(with: ["cmd", "command"])
-            let schicktAb = eingabeZaehlt && !t.isDisjoint(with: ["return", "enter", "eingabe"])
-            return h || schicktAb || (loescht && buendel == "com.apple.finder") || t.isSuperset(of: ["cmd", "shift", "q"])
-        case .ziehen(_, _, let was): return wort(was)
+            let t = Set(Tasten.lesen(k))
+            let loescht = t.isSuperset(of: ["delete", "cmd"])
+            let schicktAb = eingabeZaehlt && t.contains("return")
+            // F11 sichert in SAP.
+            let sichertFern = fern && (t.contains("f11") || t == ["ctrl", "s"])
+            return h || sichertFern || schicktAb || (loescht && buendel == "com.apple.finder") || t.isSuperset(of: ["cmd", "shift", "q"])
+        case .ziehen(_, _, let was), .malen(_, let was): return wort(was)
         default: return false
         }
     }

@@ -64,6 +64,19 @@ public enum Anbieter: String, Codable, Sendable, CaseIterable {
     }
 }
 
+/// Wie flott Ghosts Zeiger fährt. Das Modell denkt davon nicht schneller.
+public enum Handtempo: String, Codable, Sendable, CaseIterable {
+    case ruhig, normal, schnell
+
+    public var faktor: Double {
+        switch self {
+        case .ruhig: 2
+        case .normal: 1
+        case .schnell: 0.3
+        }
+    }
+}
+
 public enum Themenwahl: String, Codable, Sendable, CaseIterable {
     case system, hell, dunkel, mono
 }
@@ -104,6 +117,7 @@ public struct Einstellungen: Codable, Sendable, Equatable {
     public var tempo = 0.54
     public var toene = true
     public var leuchtrahmen = true
+    public var handtempo: Handtempo = .normal
     /// In der Sprechpause schon hinsehen und überlegen.
     public var vorarbeiten = true
     /// Was Ghost über den Nutzer wissen soll. Geht mit jedem Auftrag ans Modell.
@@ -146,6 +160,7 @@ public struct Einstellungen: Codable, Sendable, Equatable {
         tempo = Self.begrenzt(l(.tempo, v.tempo), Self.tempoGrenzen)
         toene = l(.toene, v.toene)
         leuchtrahmen = l(.leuchtrahmen, v.leuchtrahmen)
+        handtempo = l(.handtempo, v.handtempo)
         vorarbeiten = l(.vorarbeiten, v.vorarbeiten)
         hinweise = l(.hinweise, v.hinweise)
         nachfragen = l(.nachfragen, v.nachfragen)

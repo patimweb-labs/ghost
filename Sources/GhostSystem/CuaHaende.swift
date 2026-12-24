@@ -8,6 +8,10 @@ public protocol Buehne: Sendable {
     func fahren(nach: CGPoint, rahmen: CGRect?) async
     func klicken() async
     func hinweis(_ text: String) async
+    /// Der Zeiger ist beim Malen ohne Fahrt sofort hier.
+    func folgen(_ ort: CGPoint) async
+    func zeichnen(_ a: Anmerkung) async
+    func wegwischen() async
 }
 
 /// Sehen und Handeln über den cua-Treiber, immer in genau einem Fenster.
@@ -26,6 +30,9 @@ public actor CuaHaende: Haende {
     private var bildmass = CGSize.zero
     private var filter: String?
     private var feld = Blickfeld(fenster: .zero, elemente: [])
+    /// Was das Modell zuletzt gesehen hat. Seine Nummern und Punkte meinen diesen
+    /// Stand, auch wenn Ghost unterwegs schon weiter gelesen hat.
+    private var gezeigt: (stand: String, fenster: Int, lage: CGRect, feld: Blickfeld) = ("", 0, .zero, Blickfeld(fenster: .zero, elemente: []))
     /// Nach einer Handlung braucht das Fenster einen Moment.
     private var unruhig = false
     /// Eine Adresse wurde geöffnet: erst laden lassen, dann lesen.
@@ -87,7 +94,7 @@ public actor CuaHaende: Haende {
             geheim: geheim)
     }
 
-    private static func schreibbar(_ rolle: String) -> Bool { ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"].contains(rolle) }
+    private static func schreibbar(_ rolle: String) -> Bool { Blickfeld.textrollen.contains(rolle) }
 
     private static func imFeld(_ pid: pid_t) -> String? { marke(pid).flatMap { $0.text.isEmpty ? nil : $0.text } }
 
@@ -101,6 +108,12 @@ public actor CuaHaende: Haende {
     /// Klickt ins Feld und prüft, ob die Schreibmarke wirklich dort steht. Ein
     /// offenes Menü schluckt gern den ersten Klick.
     private func insFeld(_ f: [String: JSONWert], _ ort: CGPoint) async throws {
+        if Fernfenster.ist(buendel) {
+            // Die Schreibmarke steht auf dem anderen Rechner, macOS kennt sie nicht.
+            _ = try await handeln("click", f)
+            try await Task.sleep(for: .milliseconds(250))
+            return
+        }
         for versuch in 0..<2 {
             _ = try await handeln("click", f)
             for _ in 0..<5 {
@@ -356,11 +369,12 @@ public actor CuaHaende: Haende {
             try await ruheAbwarten()
         }
         let d = try await aufnehmen(gesucht)
+        gezeigt = (stand, fenster, lage, feld)
         let (text, gekuerzt) = feld.liste(d.daten["tree_markdown"]?.alsText ?? "", alles: gesucht != nil)
         return Blick(
             app: d.daten["app_name"]?.alsText ?? "", titel: d.daten["window_title"]?.alsText ?? "", elemente: Self.entruempelt(text),
             gekuerzt: gekuerzt || d.daten["truncated"]?.alsWahr ?? false, fenster: liste(alle), bild: d.bild, breite: Int(bildmass.width),
-            hoehe: Int(bildmass.height), fokus: fokus(), buendel: buendel, wissen: wissen.text(buendel))
+            hoehe: Int(bildmass.height), fokus: fokus(), buendel: buendel, wissen: [Fernfenster.hinweis(buendel), wissen.text(buendel)].filter { !$0.isEmpty }.joined(separator: "\n"))
     }
 
     private struct Aufnahme {
@@ -373,7 +387,7 @@ public actor CuaHaende: Haende {
         try Task.checkCancellation()
         var a: [String: JSONWert] = [
             "pid": .ganz(Int(pid)), "window_id": .ganz(fenster), "tree_format": "both", "max_elements": 4000, "timeout_ms": 3000,
-            "screenshot_format": "jpeg", "screenshot_quality": 75, "max_dimension": 1440,
+            "screenshot_format": "jpeg", "screenshot_quality": 75, "max_image_dimension": .ganz(Fernfenster.ist(buendel) ? 2000 : 1440),
         ]
         if let gesucht { a["query"] = .text(gesucht) }
         let r = try await treiber.rufen("get_window_state", a)
@@ -397,6 +411,13 @@ public actor CuaHaende: Haende {
                     drueckbar: e["actions"]?.alsListe?.contains { $0.alsText == "AXPress" } ?? false))
         }
         feld = Blickfeld(fenster: lage, elemente: elemente)
+        if let bild = r.bild, Fernfenster.ist(buendel) || (gesucht == nil && feld.blind) {
+            feld = feld.ergaenzt(await Texterkennung.lesen(bild, lage: lage))
+            for e in feld.elemente.values where e.rolle == Blickfeld.bildtext {
+                rahmen[e.nummer] = e.rahmen
+                beschriftung[e.nummer] = e.text
+            }
+        }
         return Aufnahme(daten: d, bild: r.bild)
     }
 
@@ -429,7 +450,7 @@ public actor CuaHaende: Haende {
         try Task.checkCancellation()
         let r = try await treiber.rufen(
             "get_window_state",
-            basis.merging(["include_accessibility_tree": false, "display_only": true, "screenshot_format": "jpeg", "screenshot_quality": 50, "max_dimension": 480]) { a, _ in a })
+            basis.merging(["include_accessibility_tree": false, "display_only": true, "screenshot_format": "jpeg", "screenshot_quality": 50, "max_image_dimension": 480]) { a, _ in a })
         return Bildabdruck(r.bild)
     }
 
@@ -467,11 +488,103 @@ public actor CuaHaende: Haende {
             .replacingOccurrences(of: #" \(menus collapsed:.*\)"#, with: "", options: .regularExpression)
     }
 
+    // MARK: Ziele
+
+    public func vorbereiten(_ a: Aktion) async throws -> Aktion {
+        switch a {
+        case .klicken(let z, let art, let was, let h): .klicken(try await festlegen(z), art, was: was, heikel: h)
+        case .schreiben(let t, let z?, let ersetzen, let absenden, let was, let h):
+            .schreiben(t, try await festlegen(z, fuerText: true), ersetzen: ersetzen, absenden: absenden, was: was, heikel: h)
+        case .auswaehlen(let z, let wert): .auswaehlen(try await festlegen(z), wert: wert)
+        case .scrollen(let r, let menge, let z?, let bis): .scrollen(r, menge: menge, try await festlegen(z), bis: bis)
+        case .ziehen(let von, let nach, let was): .ziehen(von: try await festlegen(von), nach: try await festlegen(nach), was: was)
+        case .zeigen(let z, let text): .zeigen(try await festlegen(z), text: text)
+        case .anzeichnen(let art, let z?, let punkte, let text): .anzeichnen(art, try await festlegen(z), punkte: punkte, text: text)
+        case .anzeichnen(_, nil, let punkte, _): try bildGilt(punkte, a)
+        case .malen(let striche, _): try bildGilt(striche.flatMap(\.punkte), a)
+        case .lesen(let n?, let ab):
+            if case .element(let neu) = try await festlegen(.element(n)) { .lesen(element: neu, ab: ab) } else { a }
+        default: a
+        }
+    }
+
+    private func festlegen(_ z: Ziel, fuerText: Bool = false) async throws -> Ziel {
+        switch z {
+        case .name(let name): return .element(try await erscheinen(name, fuerText: fuerText))
+        case .element(let n):
+            guard stand != gezeigt.stand else { return z }
+            guard let e = feld.wiedergefunden(n, aus: gezeigt.feld) else {
+                throw Werkzeugfehler("Nicht ausgeführt: Das Fenster hat sich seit deinem letzten Blick geändert, und die Nummer \(n) lässt sich nicht sicher zuordnen. Sieh im neuen Stand nach.")
+            }
+            return .element(e.nummer)
+        case .punkt(let x, let y):
+            try bildGilt([CGPoint(x: x, y: y)], ())
+            return z
+        }
+    }
+
+    /// Bildpunkte meinen das zuletzt gezeigte Bild. Passt es noch zum Fenster, gibt es `a` zurück.
+    private func bildGilt<T>(_ punkte: [CGPoint], _ a: T) throws -> T {
+        guard fenster == gezeigt.fenster, Self.gleich(lage, gezeigt.lage) else {
+            throw Werkzeugfehler("Nicht ausgeführt: Vorn ist jetzt ein anderes Fenster als auf dem Bild, zu dem dieser Punkt gehört. Sieh im neuen Stand nach.")
+        }
+        for p in punkte { _ = try punkt(.punkt(x: p.x, y: p.y)) }
+        return a
+    }
+
+    /// Liest das Fenster neu, das jetzt vorn ist. Das kann ein eben geöffneter Dialog sein.
+    private func neuLesen() async throws {
+        _ = try await fensterWaehlen()
+        guard !sicherheit.gesperrt(buendel) else { throw Werkzeugfehler("Dieses Programm ist gesperrt.") }
+        if unruhig {
+            unruhig = false
+            try await ruheAbwarten()
+        }
+        _ = try await aufnehmen()
+    }
+
+    /// Wartet, bis etwas mit dieser Beschriftung da ist, und gibt seine Nummer zurück.
+    private func erscheinen(_ name: String, fuerText: Bool) async throws -> Int {
+        let frist = Date() + 5
+        // Hat sich seit dem letzten Lesen nichts getan, genügt der vorhandene Stand.
+        if unruhig || stand.isEmpty { try await neuLesen() }
+        while true {
+            try Task.checkCancellation()
+            switch feld.treffer(name, fuerText: fuerText) {
+            case .genau(let e): return e.nummer
+            case .mehrere(let n):
+                throw Werkzeugfehler("Nicht ausgeführt: „\(gekuerzt(name, 60))“ gibt es hier \(n)-mal. Nimm im neuen Stand die Nummer.")
+            case .keiner:
+                guard Date() < frist else {
+                    throw Werkzeugfehler("Nicht ausgeführt: \(fuerText ? "Ein Textfeld" : "Etwas") mit der Beschriftung „\(gekuerzt(name, 60))“ ist nicht erschienen. Sieh im neuen Stand nach, wie es wirklich heißt.")
+                }
+                try await Task.sleep(for: .milliseconds(150))
+                try await neuLesen()
+            }
+        }
+    }
+
+    private func abwarten(_ text: String, hoechstens: Double) async throws -> String {
+        let frist = Date() + hoechstens
+        while true {
+            try Task.checkCancellation()
+            try await neuLesen()
+            if let e = feld.finde(text) { return "Ist da: „\(gekuerzt(e.text, 200))“" }
+            guard Date() < frist else { throw Werkzeugfehler("„\(gekuerzt(text, 60))“ ist in \(Int(hoechstens.rounded(.up))) Sekunden nicht erschienen.") }
+            try await Task.sleep(for: .milliseconds(200))
+        }
+    }
+
     // MARK: Handeln
 
     public func heikel(_ a: Aktion) -> Bool {
         var text: String?
-        if case .klicken(.element(let n), _, _, _) = a { text = beschriftung[n] }
+        switch a {
+        case .klicken(.element(let n), _, _, _): text = beschriftung[n]
+        // Auch ein Klick auf eine Stelle im Bild trifft etwas mit Namen.
+        case .klicken(.punkt(let x, let y), _, _, _): text = (try? punkt(.punkt(x: x, y: y))).flatMap { feld.an($0)?.text }
+        default: break
+        }
         return Sicherheit.heikel(a, beschriftung: text, buendel: buendel, nachfragen: sicherheit.nachfragen)
     }
 
@@ -489,6 +602,9 @@ public actor CuaHaende: Haende {
             try freigabe()
             guard fenster != 0 else { throw Werkzeugfehler("Es ist kein Fenster offen. Öffne zuerst ein Programm.") }
         }
+        if let grund = Sicherheit.verboten(a, buendel: buendel) { throw Werkzeugfehler(grund) }
+        // Bewegt sich etwas, zeigen die Anmerkungen auf die falsche Stelle.
+        if a.bewegt { await buehne.wegwischen() }
         if a.bedient { unruhig = true }
         switch a {
         case .oeffnen(let app, let adresse):
@@ -503,8 +619,13 @@ public actor CuaHaende: Haende {
         case .klicken(let z, let art, _, _):
             var f = try await hin(z)
             await buehne.klicken()
+            if art == .dazu || art == .bereich {
+                // Gehaltene Tasten kommen nur bei echten Klicks sicher an.
+                if f["x"] == nil { f = echt(imBild(zeigerziel)) }
+                f["modifier"] = [art == .dazu ? "cmd" : "shift"]
+            }
             let werkzeug = switch art {
-            case .links: "click"
+            case .links, .dazu, .bereich: "click"
             case .rechts: "right_click"
             case .doppelt: "double_click"
             }
@@ -524,7 +645,7 @@ public actor CuaHaende: Haende {
             if ersetzen, z != nil {
                 // Anklicken, alles markieren, überschreiben: geht überall, auch im Web.
                 if f["x"] != nil { try await insFeld(f, ort) } else { _ = try await handeln("click", f) }
-                _ = try await handeln("hotkey", mitModus(["keys": ["cmd", "a"]]))
+                _ = try await handeln("hotkey", mitModus(["keys": [Fernfenster.windows(buendel) ? "ctrl" : "cmd", "a"]]))
                 ergebnis = try await handeln("type_text", mitModus(["text": .text(text)]))
             } else {
                 if f["x"] != nil {
@@ -547,9 +668,11 @@ public actor CuaHaende: Haende {
                 try Task.checkCancellation()
                 ergebnis += " " + (try await handeln("press_key", mitModus(["key": "return"])))
             }
+            if Fernfenster.ist(buendel) { ergebnis += " Ob der Text im richtigen Feld steht, zeigt nur das Bild: sieh nach." }
             return ergebnis
 
         case .einfuegen(let text, let html, _):
+            guard !Fernfenster.ist(buendel) else { throw Werkzeugfehler("In einem Fernfenster geht das nicht. Nimm „schreiben“.") }
             guard let m = Self.marke(pid) else { throw Werkzeugfehler("Es ist kein Feld aktiv. Klick zuerst hinein.") }
             guard !m.geheim else { throw Werkzeugfehler("In Passwortfelder füge ich nichts ein.") }
             let leihe = Zwischenablage.leihen(text, html: html)
@@ -574,8 +697,10 @@ public actor CuaHaende: Haende {
             }
             return try lesen(n, ab: ab)
 
-        case .auswaehlen(let n, let wert):
-            _ = try await hin(.element(n))
+        case .auswaehlen(let z, let wert):
+            guard case .element(let n) = z else { throw Self.ohneNummer }
+            guard feld.elemente[n]?.rolle != Blickfeld.bildtext else { throw Werkzeugfehler("Das ist nur Text im Bild. Klick darauf und wähle dann.") }
+            _ = try await hin(z)
             guard beschriftung[n] != nil else { throw Werkzeugfehler("Die Nummern haben sich geändert, sieh im neuen Stand nach.") }
             var f: [String: JSONWert] = ["element_token": .text("\(stand):\(n)"), "pid": .ganz(Int(pid))]
             f["value"] = .text(wert)
@@ -653,7 +778,33 @@ public actor CuaHaende: Haende {
             await buehne.hinweis(text)
             return "Der Nutzer sieht den Hinweis."
 
-        case .warten(let s):
+        case .anzeichnen(let art, let z, let punkte, let text):
+            let orte = try punkte.map { try punkt(.punkt(x: $0.x, y: $0.y)) }
+            var um = CGRect(origin: orte.first ?? lage.origin, size: .zero)
+            if let z {
+                let p = try punkt(z)
+                // Ein Bildpunkt hat keine Größe; gemeint ist, was dort liegt.
+                um = CGRect(x: p.x - 18, y: p.y - 18, width: 36, height: 36)
+                if case .element(let n) = z {
+                    guard feld.lage(n) == .sichtbar else { throw Werkzeugfehler("Das ist gerade nicht im Bild. Scroll zuerst dorthin.") }
+                    um = rahmen[n].map { $0.intersection(feld.ausschnitt(n)) } ?? um
+                }
+            }
+            await buehne.fahren(nach: orte.first ?? CGPoint(x: um.midX, y: um.midY), rahmen: nil)
+            await buehne.zeichnen(Anmerkung(art, um: um, punkte: orte, text: text, flaeche: CGDisplayBounds(Self.bildschirm(lage))))
+            return "Der Nutzer sieht die Zeichnung."
+
+        case .wegwischen:
+            await buehne.wegwischen()
+            return "Weggewischt."
+
+        case .malen(let striche, _):
+            return try await malen(striche)
+
+        case .warten(let s, let bis?):
+            return try await abwarten(bis, hoechstens: s)
+
+        case .warten(let s, nil):
             try await Task.sleep(for: .seconds(s))
             return "Gewartet."
 
@@ -661,6 +812,9 @@ public actor CuaHaende: Haende {
             return ""
         }
     }
+
+    /// `vorbereiten` macht aus jeder Beschriftung eine Nummer; hier darf keine mehr ankommen.
+    private static let ohneNummer = Werkzeugfehler("Dieses Ziel wurde nicht gefunden.")
 
     private var basis: [String: JSONWert] { ["pid": .ganz(Int(pid)), "window_id": .ganz(fenster)] }
 
@@ -678,6 +832,7 @@ public actor CuaHaende: Haende {
             guard beschriftung[n] != nil else { throw Werkzeugfehler("Ein Element mit der Nummer \(n) gibt es im aktuellen Stand nicht.") }
             let r = rahmen[n] ?? lage
             return CGPoint(x: r.midX, y: r.midY)
+        case .name: throw Self.ohneNummer
         case .punkt(let x, let y):
             guard bildmass.width > 0, x <= bildmass.width, y <= bildmass.height else { throw Werkzeugfehler("Der Punkt liegt außerhalb des Bildes.") }
             return CGPoint(x: lage.minX + x * lage.width / bildmass.width, y: lage.minY + y * lage.height / bildmass.height)
@@ -687,6 +842,63 @@ public actor CuaHaende: Haende {
     private func imBild(_ p: CGPoint) -> CGPoint {
         guard lage.width > 0, lage.height > 0 else { return .zero }
         return CGPoint(x: (p.x - lage.minX) * bildmass.width / lage.width, y: (p.y - lage.minY) * bildmass.height / lage.height)
+    }
+
+    // MARK: Malen
+
+    private static func maus(_ art: CGEventType, _ ort: CGPoint) throws {
+        guard let e = CGEvent(mouseEventSource: nil, mouseType: art, mouseCursorPosition: ort, mouseButton: .left) else { throw Werkzeugfehler("Malen ging nicht.") }
+        e.setIntegerValueField(.mouseEventClickState, value: 1)
+        e.post(tap: .cghidEventTap)
+    }
+
+    /// Zieht jeden Strich in einem Zug. Der Treiber kann nur gerade Strecken und
+    /// ließe die Maustaste an jeder Ecke los.
+    private func malen(_ striche: [Strich]) async throws -> String {
+        // Fünf Bildschirmpunkte, in Pixeln des Fensterbilds.
+        let abstand = lage.width > 0 ? 5 * bildmass.width / lage.width : 5
+        let bahnen = try striche.map { s in try s.bahn(abstand: max(abstand, 1)).map { try punkt(.punkt(x: min(max($0.x, 0), bildmass.width), y: min(max($0.y, 0), bildmass.height))) } }
+        guard bahnen.reduce(0, { $0 + $1.count }) <= 8000 else { throw Werkzeugfehler("Das ist zu viel auf einmal. Mal es in mehreren Schritten.") }
+        for b in bahnen {
+            if let p = b.first, let k = feld.knopf(an: p) {
+                throw Werkzeugfehler("Nicht gemalt: Ein Strich beginnt auf „\(gekuerzt(k.text, 40))“ und würde es drücken. Beginne auf der Zeichenfläche.")
+            }
+        }
+        try freigabe()
+        if NSWorkspace.shared.frontmostApplication?.processIdentifier != pid { try await nachVorn() }
+        for (i, bahn) in bahnen.enumerated() {
+            guard let erster = bahn.first else { continue }
+            try Task.checkCancellation()
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
+                throw Werkzeugfehler("Das Fenster ist nicht mehr vorn. \(i) von \(bahnen.count) Strichen sind gemalt.")
+            }
+            await buehne.fahren(nach: erster, rahmen: nil)
+            try Task.checkCancellation()
+            try Self.maus(.mouseMoved, erster)
+            try await Task.sleep(for: .milliseconds(20))
+            try Self.maus(.leftMouseDown, erster)
+            var letzter = erster
+            do {
+                try await Task.sleep(for: .milliseconds(15))
+                for p in bahn.dropFirst() {
+                    // Zieht der Nutzer die Maus weg, gehört sie ihm.
+                    if let ist = CGEvent(source: nil)?.location, hypot(ist.x - letzter.x, ist.y - letzter.y) > 120 {
+                        throw Werkzeugfehler("Der Nutzer hat die Maus genommen. \(i) von \(bahnen.count) Strichen sind fertig, einer ist angefangen.")
+                    }
+                    try Self.maus(.leftMouseDragged, p)
+                    letzter = p
+                    await buehne.folgen(p)
+                    try await Task.sleep(for: .milliseconds(6))
+                }
+                try await Task.sleep(for: .milliseconds(15))
+            } catch {
+                // Auch beim Abbruch: Eine gedrückt gebliebene Taste legt den Mac lahm.
+                try? Self.maus(.leftMouseUp, letzter)
+                throw error
+            }
+            try Self.maus(.leftMouseUp, letzter)
+        }
+        return "\(bahnen.count) \(bahnen.count == 1 ? "Strich" : "Striche") gezogen. Sieh im Bild nach, ob es stimmt."
     }
 
     /// Mausrad, pixelgenau an dieser Stelle. Der Treiber rollt Raste für Raste,
@@ -841,9 +1053,11 @@ public actor CuaHaende: Haende {
             zeigerziel = sichtbareMitte(n) ?? p
             if let r = rahmen[n] { await buehne.fahren(nach: p, rahmen: r) }
             try Task.checkCancellation()
+            if feld.elemente[n]?.rolle == Blickfeld.bildtext { return echt(imBild(p)) }
             // Webinhalte wie Teams nehmen nur echte Klicks an.
             if let e = feld.elemente[n], !e.drueckbar, e.rahmen != nil, feld.imWeb(n) { return echt(imBild(sichtbareMitte(n) ?? p)) }
             return ["element_token": .text("\(stand):\(n)"), "pid": .ganz(Int(pid))]
+        case .name: throw Self.ohneNummer
         case .punkt(let x, let y):
             await buehne.fahren(nach: try punkt(z), rahmen: nil)
             try Task.checkCancellation()
@@ -878,34 +1092,27 @@ public actor CuaHaende: Haende {
             r = try await treiber.rufen(werkzeug, f)
         }
         let text = gekuerzt(r.text.trimmingCharacters(in: .whitespacesAndNewlines), 400)
-        if r.fehler || r.daten["effect"]?.alsText == "refused" { throw Werkzeugfehler(text.isEmpty ? "Das ging nicht." : text) }
-        return Self.ergebnis(text)
+        let quittung = Quittung(effekt: r.daten["effect"]?.alsText, fehler: r.fehler)
+        switch quittung {
+        case .abgelehnt: throw Werkzeugfehler(text.isEmpty ? quittung.satz : text)
+        // Halber Text darf nicht noch abgeschickt werden.
+        case .teilweise: throw Werkzeugfehler("\(quittung.satz) \(text)")
+        case .bestaetigt, .offen, .wirkungslos: return Self.ergebnis(text, quittung)
+        }
     }
 
-    /// „Nicht überprüft“ heißt bei cua nur: es gibt keine Rückmeldung. Ob es
-    /// gewirkt hat, zeigt der nächste Stand.
-    static func ergebnis(_ text: String) -> String {
-        let t = text.replacingOccurrences(of: "Sent, effect not verified: ", with: "").replacingOccurrences(of: "AXButton \"\"", with: "Knopf")
+    static func ergebnis(_ text: String, _ q: Quittung) -> String {
+        let t = text.replacingOccurrences(of: "Sent, effect not verified: ", with: "").replacingOccurrences(of: "Sent, but probably had no effect: ", with: "").replacingOccurrences(of: "AXButton \"\"", with: "Knopf")
             .replacingOccurrences(of: #" ?\((foreground|background)[^)]*\)\.?"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: #"\s*⏭️ Window changes not observed.*$"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: #" — (web-content|driver could).*$"#, with: "", options: .regularExpression)
-        return t.isEmpty ? "Ausgeführt." : "Ausgeführt. \(t)"
+        return t.isEmpty ? q.satz : "\(q.satz) \(t)"
     }
 
     private static let ohneWarten: Set<String> = ["click", "right_click", "double_click", "type_text", "press_key", "hotkey", "set_value"]
 
-    static let tastennamen = [
-        "eingabe": "return", "enter": "return", "esc": "escape", "entf": "delete", "backspace": "delete", "löschen": "delete", "leertaste": "space",
-        "leer": "space", "hoch": "up", "runter": "down", "links": "left", "rechts": "right", "bildauf": "pageup", "bildab": "pagedown",
-        "command": "cmd", "befehl": "cmd", "umschalt": "shift", "wahl": "option", "opt": "option", "alt": "option", "control": "ctrl", "strg": "ctrl",
-    ]
-
-    static func tasten(_ kombi: String) -> [String] {
-        kombi.lowercased().split(separator: "+").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.map { tastennamen[$0] ?? $0 }
-    }
-
     private func taste(_ kombi: String) async throws -> String {
-        let t = Self.tasten(kombi)
+        let t = Tasten.lesen(kombi)
         guard let einzige = t.last else { throw Werkzeugfehler("„\(kombi)“ ist keine Taste.") }
         if t.count == 1 { return try await handeln("press_key", mitModus(["key": .text(einzige)])) }
         return try await handeln("hotkey", mitModus(["keys": .liste(t.map(JSONWert.text))]))

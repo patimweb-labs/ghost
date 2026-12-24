@@ -50,6 +50,8 @@ The speech interface is **German only** for now, and so is the app.
 | „Stopp“ | stops immediately |
 | „Ja“ / „Nein“ | answers a question; silence means no |
 | „Hey Ghost, Diktat“ … „Diktat Ende“ | types what you say at the cursor |
+| „Hey Ghost, zeig mir, wie ich …“ | draws circles, arrows and notes on the screen without clicking |
+| „Hey Ghost, mal mir eine Katze“ | paints with the pointer in the open drawing app |
 | „Hey Ghost, geh schlafen“ / „wach auf“ | stops listening and starts again |
 
 Without the wake word, tap the right ⌘ key. Pressing Esc twice also stops.
@@ -96,6 +98,9 @@ claude.ai sign-in in third-party apps. DeepSeek documents API keys only.
   in a messaging app, and before commands in a terminal. On websites this depends
   on the model flagging the step, so add your browser to the list if you want to
   be asked every time.
+- **Remote windows** such as Citrix are read with on-device text recognition. Ghost
+  also asks there before saving or posting. It can't check whether text went into the
+  right field in such windows.
 - **Blocked programs** are neither read nor operated. Password managers are
   blocked from the start.
 - **A locked Mac stays locked.** Ghost does nothing while the screen is locked.

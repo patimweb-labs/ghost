@@ -423,3 +423,33 @@ func letzteFrageRettet() async throws {
     let text = try await Agent(denker: denker, haende: HaendeAttrappe(), gegenueber: GegenueberAttrappe(), hoechstens: 30).laufen("Wie viele?", datum: "heute")
     #expect(text == "Es sind drei Apps.")
 }
+
+/// Findet „Weiter“ hinter der Nummer 7, alles andere nie.
+private actor SuchendeHaende: Haende {
+    private(set) var getan: [Aktion] = []
+    private(set) var geprueft: [Aktion] = []
+    func schauen() async throws -> Blick { Blick(app: "A", titel: "T", elemente: "") }
+    func vorbereiten(_ a: Aktion) async throws -> Aktion {
+        guard case .klicken(.name(let n), let art, let was, let h) = a else { return a }
+        guard n == "Weiter" else { throw Werkzeugfehler("„\(n)“ ist nicht erschienen.") }
+        return .klicken(.element(7), art, was: was, heikel: h)
+    }
+    func ausfuehren(_ a: Aktion) async throws -> String { getan.append(a); return "erledigt" }
+    func heikel(_ a: Aktion) async -> Bool { geprueft.append(a); return false }
+}
+
+@Test("Mehrere Schritte in einer Antwort: Ziele werden erst beim Ausführen gesucht, ein fehlendes stoppt den Rest")
+func schritteAmStueck() async throws {
+    let rufe = [ruf("r1", "klicken", ["ziel": "Weiter"]), ruf("r2", "klicken", ["ziel": "Fertig"]), ruf("r3", "taste", ["kombi": "return"])]
+    let denker = DenkerAttrappe([antwort("", rufe), antwort("Gut.")])
+    let haende = SuchendeHaende()
+    _ = try await Agent(denker: denker, haende: haende, gegenueber: GegenueberAttrappe(), hoechstens: 5).laufen("Los", datum: "heute")
+    let erwartet = Aktion.klicken(.element(7), .links, was: "Weiter", heikel: false)
+    #expect(await haende.getan == [erwartet])
+    // Die Rückfrage richtet sich nach dem gefundenen Ziel, nicht nach dem gewünschten.
+    #expect(await haende.geprueft == [erwartet])
+    let inhalte = toolInhalte(in: await denker.letzterAufruf())
+    #expect(inhalte["r2"]?.contains("nicht erschienen") == true)
+    #expect(inhalte["r3"]?.contains("Nicht ausgeführt") == true)
+    #expect(await denker.aufrufe().count == 2)
+}

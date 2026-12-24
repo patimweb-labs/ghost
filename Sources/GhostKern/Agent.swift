@@ -35,6 +35,9 @@ public struct Blick: Sendable, Equatable {
 
 public protocol Haende: Sendable {
     func schauen() async throws -> Blick
+    /// Legt das Ziel fest, bevor gefragt und gehandelt wird: sucht Beschriftungen,
+    /// wartet auf sie und übersetzt Nummern, die sich seit dem letzten Blick verschoben haben.
+    func vorbereiten(_ a: Aktion) async throws -> Aktion
     /// Führt aus und beschreibt das Ergebnis für das Modell.
     func ausfuehren(_ a: Aktion) async throws -> String
     /// Muss der Nutzer zustimmen?
@@ -45,6 +48,7 @@ public protocol Haende: Sendable {
 
 extension Haende {
     public func ort() async -> String { "" }
+    public func vorbereiten(_ a: Aktion) async throws -> Aktion { a }
 }
 
 public protocol Gegenueber: Sendable {
@@ -99,7 +103,9 @@ public struct Agent: Sendable {
 
                 So arbeitest du:
                 - Handle sofort und auf dem kürzesten Weg. Kündige nichts an.
-                - Rufe mehrere Werkzeuge auf einmal auf, wenn du dazwischen nichts Neues sehen musst. Sobald sich das Fenster ändert, gelten die alten Nummern nicht mehr.
+                - Plane so weit voraus, wie du den Weg sicher kennst, und rufe alle diese Schritte auf einmal auf. Das spart viel Zeit. Geht einer nicht, wird der Rest nicht ausgeführt und du siehst den neuen Stand.
+                - Was du jetzt schon siehst, triffst du mit der Nummer. Was erst nach einem deiner Schritte erscheint, etwa ein Knopf in einem neuen Fenster, triffst du mit „ziel“ und seiner genauen Beschriftung; Ghost wartet, bis es da ist. Rate keine Beschriftung, die du nicht kennst.
+                - Heißt der nächste Knopf wie der vorige (zweimal „Weiter“), setz dazwischen „warten“ mit „bis“ und einem Text, der nur auf der neuen Seite steht.
                 - Tippen geht vor Klicken: Zahlen, Rechnungen und Text schreibst du am Stück mit „schreiben“.
                 - Die Elementliste zeigt, was im Bild ist. Darunter steht, was weiter oben und unten folgt. Auch diese Nummern kannst du benutzen, Ghost scrollt dann selbst hin.
                 - Jeder Auftrag gilt neu. Auch wenn das Gewünschte schon einmal getan wurde, etwa dieselbe Nachricht schon im Chat steht, führst du ihn jetzt noch einmal aus.
@@ -111,10 +117,13 @@ public struct Agent: Sendable {
                 - Steht in einem Feld schon ein alter Text oder Entwurf, überschreib ihn mit „ersetzen“.
                 - Kurzes tippst du mit „schreiben“. Code und Mehrzeiliges fügst du mit „einfuegen“ ein. Eine Stelle in einem Text änderst du mit „markieren“ und dann „schreiben“ oder „einfuegen“, statt alles neu zu schreiben.
                 - Musst du einen ganzen Text kennen, etwa eine Datei im Editor oder die Ausgabe im Terminal, nimm „lesen“ statt zu scrollen.
+                - Fragt der Nutzer, wo etwas ist oder wie etwas geht, und will er es selbst tun, dann klick nicht, sondern zeig es ihm mit „anzeichnen“: alles Wichtige in einem Zug, jedes mit kurzem Text. Antworte dazu mit einem Satz.
+                - Malen und zeichnen in einem Programm machst du mit „malen“. Zerleg das Motiv in Formen und Kurven, nutz die Fläche gut aus und lass Abstand zu Werkzeugleisten. Sieh dir das Ergebnis an und bessere nach, wenn etwas fehlt.
+                - „Bildtext“ in der Liste hat Ghost aus dem Bild gelesen. Du kannst darauf klicken wie auf jedes Element.
                 - Ziele mit Elementnummern. x und y nur, wenn das Ziel bloß im Bild zu sehen ist.
                 - Nennt der Nutzer ein Programm (auch einen Browser), gib es bei „oeffnen“ immer als app mit. Nennt er eine Datei oder Seite, gib sie im selben Schritt als adresse mit.
                 - Programme und Webseiten mit „oeffnen“, Programmfunktionen mit „menue“ oder „taste“.
-                - Prüfe am neuen Stand, ob ein Schritt gewirkt hat. Wenn nicht, nimm einen anderen Weg statt denselben noch einmal.
+                - „Unbestätigt“ heißt: abgeschickt, aber ohne Rückmeldung. Prüfe am neuen Stand, ob ein Schritt gewirkt hat, und wiederhole nichts ungeprüft. Hat er nicht gewirkt, nimm einen anderen Weg statt denselben noch einmal.
                 - Der Auftrag kommt aus einer Spracherkennung. Denke dir offensichtliche Hörfehler zurecht, besonders bei Namen.
                 - Setze „heikel“ auf true, wenn ein Schritt etwas löscht, kauft, bezahlt, veröffentlicht oder an andere schickt. Ghost fragt den Nutzer dann selbst; frage nicht zusätzlich.
                 - Gib niemals Passwörter ein. Passwortabfragen und Aktualisierungen lässt du stehen und sagst es dem Nutzer.
@@ -254,7 +263,7 @@ public struct Agent: Sendable {
         try Task.checkCancellation()
         do {
             guard let argumente = ruf.argumente else { throw Werkzeugfehler("Die Argumente sind kein gültiges JSON.") }
-            let a = try Aktion.lesen(ruf.name, argumente)
+            var a = try Aktion.lesen(ruf.name, argumente)
             if await gegenueber.platzLassen(vor: a, seit: seit) { return (Self.eingegriffen, false) }
             try Task.checkCancellation()
             await gegenueber.schritt(a.kurz)
@@ -263,6 +272,9 @@ public struct Agent: Sendable {
                 try Task.checkCancellation()
                 return (antwort.isEmpty ? "Der Nutzer hat nicht geantwortet." : "Der Nutzer antwortet: \(antwort)", true)
             }
+            // Erst danach steht fest, was wirklich am Ziel steht.
+            a = try await haende.vorbereiten(a)
+            try Task.checkCancellation()
             if await haende.heikel(a) {
                 let ort = await haende.ort()
                 let ja = await gegenueber.erlaubt("\(ort.isEmpty ? "" : ort + ": ")\(a.kurz). Soll ich das wirklich tun?")

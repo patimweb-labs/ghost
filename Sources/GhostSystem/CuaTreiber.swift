@@ -189,7 +189,7 @@ public actor CuaTreiber {
     }
 
     private func zuSpaet(_ id: Int) {
-        wartend.removeValue(forKey: id)?.resume(throwing: Werkzeugfehler("Das Programm antwortet nicht."))
+        wartend.removeValue(forKey: id)?.resume(throwing: Werkzeugfehler("Das Programm antwortet nicht. Ob der letzte Schritt gewirkt hat, ist offen: erst nachsehen, nicht blind wiederholen."))
     }
 
     public func rufen(_ werkzeug: String, _ argumente: [String: JSONWert]) async throws -> Ergebnis {

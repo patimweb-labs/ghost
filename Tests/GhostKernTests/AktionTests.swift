@@ -31,7 +31,7 @@ func ungueltigeAngaben() {
             return nil
         }
     }
-    #expect(fehler("klicken", ["was": "Knopf"]) == "Gib „element“ oder „x“ und „y“ an.")
+    #expect(fehler("klicken", ["was": "Knopf"]) == "Gib „ziel“, „element“ oder „x“ und „y“ an.")
     #expect(fehler("scrollen", ["richtung": "quer"]) == "„richtung“ muss runter, hoch, links oder rechts sein.")
     #expect(fehler("auswaehlen", ["x": 1, "y": 2, "wert": "A"]) == "„element“ fehlt.")
     #expect(fehler("klicken", ["x": -1, "y": 2, "was": "Knopf"]) == "Der Punkt liegt außerhalb des Bildes.")
@@ -51,8 +51,19 @@ func katalog() {
     let namen = Aktion.katalog.compactMap { $0["function"]?["name"]?.alsText }
     let erwartet: Set<String> = [
         "oeffnen", "klicken", "schreiben", "auswaehlen", "einfuegen", "markieren", "lesen", "taste", "scrollen", "ziehen", "menue", "fenster", "suchen",
-        "zeigen", "warten", "fragen",
+        "zeigen", "anzeichnen", "malen", "warten", "fragen",
     ]
     #expect(Set(namen) == erwartet)
     #expect(namen.count == erwartet.count)
+}
+
+@Test("Ziele per Beschriftung und Warten auf Text")
+func zielPerName() throws {
+    #expect(try Aktion.lesen("klicken", ["ziel": " Weiter "]) == .klicken(.name("Weiter"), .links, was: "Weiter", heikel: false))
+    // Die Nummer ist genauer und geht vor.
+    #expect(try Aktion.lesen("klicken", ["ziel": "Weiter", "element": 4, "was": "Weiter"]) == .klicken(.element(4), .links, was: "Weiter", heikel: false))
+    #expect(try Aktion.lesen("auswaehlen", ["ziel": "Land", "wert": "Italien"]) == .auswaehlen(.name("Land"), wert: "Italien"))
+    #expect(try Aktion.lesen("warten", ["bis": "Fertig"]) == .warten(10, bis: "Fertig"))
+    #expect(try Aktion.lesen("warten", ["bis": "Fertig", "sekunden": 99]) == .warten(20, bis: "Fertig"))
+    #expect(throws: Werkzeugfehler.self) { try Aktion.lesen("klicken", ["ziel": "  ", "was": "x"]) }
 }

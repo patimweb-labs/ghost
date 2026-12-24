@@ -99,6 +99,7 @@ struct Einrichtung: View {
         abschnitt {
             auswahl("Aussehen", "", $app.einstellungen.thema, Themenwahl.allCases.map { ($0, $0.rawValue.capitalized) })
             schalter("Leuchtrahmen", "Zeigt am Bildschirmrand, dass Ghost gerade arbeitet.", $app.einstellungen.leuchtrahmen)
+            auswahl("Arbeitstempo", "Wie schnell der Zeiger fährt. Ruhig, wenn du zusehen willst.", $app.einstellungen.handtempo, Handtempo.allCases.map { ($0, $0.rawValue.capitalized) })
             schalter("Vorarbeiten", "Überlegt schon in der Sprechpause den ersten Schritt. Schneller, kostet aber ein paar Anfragen mehr.", $app.einstellungen.vorarbeiten)
             schalter("Töne", "Kurzes Signal beim Zuhören, wenn etwas fertig ist und bei Fehlern.", $app.einstellungen.toene)
             schalter("Beim Anmelden starten", "Dann brauchst du auch zum Starten keine Maus.", $app.beimAnmelden)
