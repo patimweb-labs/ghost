@@ -501,7 +501,7 @@ public actor CuaHaende: Haende {
         case .zeigen(let z, let text): .zeigen(try await festlegen(z), text: text)
         case .anzeichnen(let art, let z?, let punkte, let text): .anzeichnen(art, try await festlegen(z), punkte: punkte, text: text)
         case .anzeichnen(_, nil, let punkte, _): try bildGilt(punkte, a)
-        case .malen(let striche, _): try bildGilt(striche.flatMap(\.punkte), a)
+        case .malen(let striche, _, _): try bildGilt(striche.flatMap(\.punkte), a)
         case .lesen(let n?, let ab):
             if case .element(let neu) = try await festlegen(.element(n)) { .lesen(element: neu, ab: ab) } else { a }
         default: a
@@ -798,7 +798,7 @@ public actor CuaHaende: Haende {
             await buehne.wegwischen()
             return "Weggewischt."
 
-        case .malen(let striche, _):
+        case .malen(let striche, _, _):
             return try await malen(striche)
 
         case .warten(let s, let bis?):

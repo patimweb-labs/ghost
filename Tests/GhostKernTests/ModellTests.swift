@@ -191,4 +191,57 @@ struct ModellTests {
         #expect(k2["thinking"] == nil)
         #expect((k2["tools"]?.alsListe?.count ?? -1) == Aktion.katalog.count)
     }
+
+    @Test("Strom: Aufrufe werden gemeldet, Fehler vor dem ersten Wort bleiben verständlich")
+    func strom() async throws {
+        let speicher = AttrappenProtokoll.speicher
+        speicher.leeren()
+        let zeilen = [
+            #"data: {"choices":[{"delta":{"content":"","tool_calls":[{"index":0,"id":"a","function":{"name":"taste","arguments":""}}]}}]}"#,
+            #"data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"kombi\":\"tab\"}"}}]}}]}"#,
+            #"data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}"#, "data: [DONE]",
+        ]
+        speicher.setzeAntwort(Data(zeilen.joined(separator: "\n\n").utf8), status: 200)
+        let modell = ChatModell(adresse: "https://api.example.com/v1", modell: "m", schluessel: "k", sitzung: testSitzung())
+        let (gemeldet, zufuhr) = AsyncStream.makeStream(of: Werkzeugruf.self)
+        let a = try await modell.antworten([], werkzeuge: [], sofort: { zufuhr.yield($0) })
+        zufuhr.finish()
+        var rufe: [Werkzeugruf] = []
+        for await r in gemeldet { rufe.append(r) }
+        #expect(rufe == [Werkzeugruf(id: "a", name: "taste", argumente: ["kombi": "tab"])] && a.rufe == rufe)
+
+        speicher.setzeAntwort(Data(#"{"error":{"message":"x"}}"#.utf8), status: 401)
+        await #expect(throws: Modellfehler("Das Modell nimmt den Schlüssel nicht an.", code: 401)) { try await modell.antworten([], werkzeuge: [], sofort: { _ in }) }
+    }
+}
+
+private func lesen(_ zeilen: [String]) throws -> (je: [Int], antwort: Modellantwort) {
+    var l = ChatLeser()
+    let je = try zeilen.map { try l.nimm($0).count }
+    return (je, try l.ende())
+}
+
+@Test("Chat-Strom: Ein Aufruf steht fest, sobald der nächste beginnt")
+func chatStrom() throws {
+    let (je, a) = try lesen([
+        #"data: {"choices":[{"delta":{"content":"Los."}}]}"#,
+        #"data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"a","function":{"name":"taste","arguments":"{\"kombi\":"}}]}}]}"#,
+        #"data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"tab\"}"}}]}}]}"#,
+        #"data: {"choices":[{"delta":{"tool_calls":[{"index":1,"id":"b","function":{"name":"taste","arguments":"{\"kombi\":"}}]}}]}"#,
+        #"data: {"choices":[{"delta":{},"finish_reason":"length"}]}"#,
+    ])
+    #expect(je == [0, 0, 0, 1, 1])
+    #expect(a.text == "Los.")
+    // Der abgeschnittene Aufruf hat keine Argumente und wird nicht ausgeführt.
+    #expect(a.rufe == [Werkzeugruf(id: "a", name: "taste", argumente: ["kombi": "tab"]), Werkzeugruf(id: "b", name: "taste", argumente: nil)])
+}
+
+@Test("Chat-Strom: gleiche Nummer, neue Kennung ist ein neuer Aufruf; Abriss und Fehler fallen auf")
+func chatStromSonderfaelle() throws {
+    let zwei = #"data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"a","function":{"name":"x","arguments":"{}"}},{"index":0,"id":"b","function":{"name":"y","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}"#
+    #expect(try lesen([zwei]).antwort.rufe.map(\.name) == ["x", "y"])
+    #expect(throws: Modellfehler.self) { try lesen([#"data: {"choices":[{"delta":{"content":"Hal"}}]}"#]) }
+    #expect(throws: Modellfehler.self) { try lesen([#"data: {"error":{"message":"kaputt"}}"#]) }
+    // Ein Server ohne Strom antwortet am Stück.
+    #expect(try lesen([#"{"choices":[{"message":{"content":"Hallo"}}]}"#]).antwort.text == "Hallo")
 }

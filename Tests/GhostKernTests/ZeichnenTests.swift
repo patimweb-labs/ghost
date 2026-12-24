@@ -101,3 +101,9 @@ func verbotenes() {
     for t in ["rm -rf ./build", "rm -rf ~/Projekte/alt", "rm -rf /tmp/x", "rm datei", "ls /"] { #expect(!v(t), "\(t)") }
     #expect(!v("Nie rm -rf / eingeben", "com.apple.Notes"))
 }
+
+@Test("Unterschreiben geht nie ohne Rückfrage")
+func unterschrift() {
+    #expect(Sicherheit.heikel(.malen([], was: "die Unterschrift"), beschriftung: nil, buendel: "com.apple.Preview"))
+    #expect(!Sicherheit.heikel(.malen([], was: "eine Katze"), beschriftung: nil, buendel: "com.apple.Preview"))
+}

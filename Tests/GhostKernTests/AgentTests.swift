@@ -453,3 +453,47 @@ func schritteAmStueck() async throws {
     #expect(inhalte["r3"]?.contains("Nicht ausgeführt") == true)
     #expect(await denker.aufrufe().count == 2)
 }
+
+/// Meldet den ersten Aufruf und schreibt erst weiter, wenn er ausgeführt ist.
+private actor SchreibenderDenker: Denker {
+    let haende: HaendeAttrappe
+    let reisstAb: Bool
+    private(set) var fragen: [[JSONWert]] = []
+    private(set) var schonGetan = false
+    init(_ haende: HaendeAttrappe, reisstAb: Bool = false) { (self.haende, self.reisstAb) = (haende, reisstAb) }
+
+    func antworten(_ n: [JSONWert], werkzeuge: [JSONWert]) async throws -> Modellantwort { antwort("Fertig.") }
+    func antworten(_ n: [JSONWert], werkzeuge: [JSONWert], sofort: @Sendable (Werkzeugruf) -> Void) async throws -> Modellantwort {
+        fragen.append(n)
+        guard fragen.count == 1 else { return antwort("Fertig.") }
+        let a = ruf("r1", "suchen", ["text": "eins"]), b = ruf("r2", "suchen", ["text": "zwei"])
+        sofort(a)
+        for _ in 0..<200 where await haende.ausgefuehrt().isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        schonGetan = await haende.ausgefuehrt().count == 1
+        if reisstAb { throw Modellfehler("Die Verbindung zum Modell brach ab.") }
+        sofort(b)
+        return antwort("", [a, b])
+    }
+}
+
+@Test("Ghost handelt schon, während das Modell noch schreibt")
+func handeltSofort() async throws {
+    let haende = HaendeAttrappe()
+    let denker = SchreibenderDenker(haende)
+    #expect(try await Agent(denker: denker, haende: haende, gegenueber: GegenueberAttrappe(), hoechstens: 5).laufen("Los", datum: "heute") == "Fertig.")
+    #expect(await denker.schonGetan)
+    #expect(await haende.ausgefuehrt().map(\.kurz) == ["Suche „eins“", "Suche „zwei“"])
+    #expect(toolAntworten(in: await denker.fragen[1]).count == 2)
+}
+
+@Test("Reißt die Antwort nach einem Schritt ab, geht es vom neuen Stand weiter statt von vorn")
+func abrissMittendrin() async throws {
+    let haende = HaendeAttrappe()
+    let denker = SchreibenderDenker(haende, reisstAb: true)
+    #expect(try await Agent(denker: denker, haende: haende, gegenueber: GegenueberAttrappe(), hoechstens: 5).laufen("Los", datum: "heute") == "Fertig.")
+    #expect(await haende.ausgefuehrt().count == 1)
+    let zweite = await denker.fragen[1]
+    // Der ausgeführte Aufruf und sein Ergebnis stehen im Verlauf, sonst täte es das Modell noch einmal.
+    #expect(toolAntworten(in: zweite).count == 1)
+    #expect(zweite.contains { $0["content"]?.alsText?.contains("brach ab") == true })
+}

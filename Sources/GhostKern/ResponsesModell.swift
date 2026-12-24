@@ -25,6 +25,10 @@ public struct ResponsesModell: Denker {
     }
 
     public func antworten(_ nachrichten: [JSONWert], werkzeuge: [JSONWert]) async throws -> Modellantwort {
+        try await antworten(nachrichten, werkzeuge: werkzeuge, sofort: { _ in })
+    }
+
+    public func antworten(_ nachrichten: [JSONWert], werkzeuge: [JSONWert], sofort: @Sendable (Werkzeugruf) -> Void) async throws -> Modellantwort {
         guard !ausweis.wert.isEmpty else { throw Modellfehler("Für das Modell fehlt der Schlüssel.") }
         func fragen(_ zusatz: Bool) async throws -> Modellantwort {
             var a = URLRequest(url: try ChatModell.ziel(adresse, pfad: "/responses").url, timeoutInterval: 120)
@@ -32,7 +36,7 @@ public struct ResponsesModell: Denker {
             a.setValue("application/json", forHTTPHeaderField: "Content-Type")
             a.setValue("Bearer \(ausweis.wert)", forHTTPHeaderField: "Authorization")
             a.httpBody = try koerper(nachrichten, werkzeuge: werkzeuge, zusatz: zusatz).daten()
-            return try Self.lesen(await Leitung.senden(a, sitzung))
+            return try await Leitung.strom(a, sitzung, ResponsesLeser(), sofort: sofort)
         }
         // Nicht jedes Modell kennt die Denktiefe.
         do { return try await fragen(true) } catch let f as Modellfehler where f.code == 400 { return try await fragen(false) }
@@ -65,32 +69,9 @@ public struct ResponsesModell: Denker {
         return (anweisung.joined(separator: "\n\n"), e)
     }
 
-    /// Liest den Ereignisstrom. Gültig ist er erst mit `response.completed`.
     static func lesen(_ daten: Data) throws -> Modellantwort {
-        var text: [String] = []
-        var rufe: [Werkzeugruf] = []
-        var ganz = false
-        for zeile in String(decoding: daten, as: UTF8.self).split(whereSeparator: \.isNewline) where zeile.hasPrefix("data:") {
-            guard let e = try? JSONWert.lesen(Data(zeile.dropFirst(5).utf8)) else { continue }
-            switch e["type"]?.alsText {
-            case "response.output_item.done":
-                guard let i = e["item"] else { continue }
-                if i["type"]?.alsText == "function_call", let id = i["call_id"]?.alsText, let name = i["name"]?.alsText {
-                    let a = (i["arguments"]?.alsText).flatMap { try? JSONWert.lesen(Data($0.utf8)) }
-                    rufe.append(Werkzeugruf(id: id, name: name, argumente: a))
-                } else if i["type"]?.alsText == "message" {
-                    text += (i["content"]?.alsListe ?? []).compactMap { $0["text"]?.alsText ?? $0["refusal"]?.alsText }
-                }
-            case "response.completed": ganz = true
-            case "response.failed", "error":
-                let f = e["response"]?["error"] ?? e["error"] ?? e
-                let grund = f["message"]?.alsText ?? "unbekannter Fehler"
-                throw Modellfehler(Leitung.bekannt(f["code"]?.alsText ?? "", grund) ?? "Das Modell ist gescheitert: \(gekuerzt(grund, 160))")
-            case "response.incomplete": throw Modellfehler("Die Antwort des Modells ist unvollständig.")
-            default: break
-            }
-        }
-        guard ganz else { throw Modellfehler("Die Verbindung zum Modell brach ab.") }
-        return .gebaut(text: text.joined(separator: "\n"), rufe: rufe)
+        var l = ResponsesLeser()
+        for zeile in String(decoding: daten, as: UTF8.self).split(whereSeparator: \.isNewline) { _ = try l.nimm(String(zeile)) }
+        return try l.ende()
     }
 }

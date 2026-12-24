@@ -88,7 +88,9 @@ public struct Sicherheit: Sendable, Equatable {
             // F11 sichert in SAP.
             let sichertFern = fern && (t.contains("f11") || t == ["ctrl", "s"])
             return h || sichertFern || schicktAb || (loescht && buendel == "com.apple.finder") || t.isSuperset(of: ["cmd", "shift", "q"])
-        case .ziehen(_, _, let was), .malen(_, let was): return wort(was)
+        case .ziehen(_, _, let was): return wort(was)
+        // Eine Unterschrift verpflichtet den Nutzer, nicht Ghost.
+        case .malen(_, let was, let h): return h || wort(was) || woerter(was).contains { w in ["unterschr", "signatur", "signier", "signature", "paraphe", "namenszug"].contains { w.hasPrefix($0) } }
         default: return false
         }
     }

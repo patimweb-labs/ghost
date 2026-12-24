@@ -40,7 +40,7 @@ public enum Aktion: Sendable, Equatable {
     case anzeichnen(Zeichen, Ziel?, punkte: [CGPoint], text: String?)
     case wegwischen
     /// Mit gedrückter Maustaste im Programm selbst.
-    case malen([Strich], was: String)
+    case malen([Strich], was: String, heikel: Bool = false)
     /// Mit `bis`: höchstens so lange, bis der Text im Bild ist.
     case warten(Double, bis: String? = nil)
     case fragen(String)
@@ -85,7 +85,7 @@ public enum Aktion: Sendable, Equatable {
         case .zeigen(_, let t): "Zeige \(t)"
         case .anzeichnen(_, _, _, let t): "Zeichne an\(t.map { ": \(einzeilig($0))" } ?? "")"
         case .wegwischen: "Wische die Zeichnung weg"
-        case .malen(_, let was): "Male \(was)"
+        case .malen(_, let was, _): "Male \(was)"
         case .warten(_, let bis): bis.map { "Warte auf „\($0)“" } ?? "Warte"
         case .fragen: "Frage nach"
         }
@@ -206,7 +206,7 @@ extension Aktion {
             }
             guard !striche.isEmpty else { throw Werkzeugfehler("„striche“ fehlt.") }
             guard striche.count <= Strich.hoechstensStriche else { throw Werkzeugfehler("Höchstens \(Strich.hoechstensStriche) Striche auf einmal. Mal den Rest danach.") }
-            return .malen(striche, was: text("was") ?? "ein Bild")
+            return .malen(striche, was: text("was") ?? "ein Bild", heikel: heikel)
         case "warten":
             let bis = text("bis")
             return .warten(min(max(a["sekunden"]?.alsZahl ?? (bis == nil ? 1 : 10), 0.1), bis == nil ? 10 : 20), bis: bis)
@@ -261,9 +261,9 @@ extension Aktion {
               ["element": ganz, "x": zahl, "y": zahl, "text": text], ["text"]),
             w("anzeichnen", "Zeichnet für den Nutzer über den Bildschirm, ohne im Programm etwas zu ändern: kreis, rahmen, unterstrich oder pfeil an element, ziel oder x/y, notiz (nur Text) oder stift (freie Linie durch punkte). text steht daneben. Mehrere Aufrufe bleiben nebeneinander stehen; leeren wischt alles weg. Zum Erklären und Zeigen.",
               ["art": wahl(Zeichen.allCases.map(\.rawValue) + ["leeren"]), "element": ganz, "ziel": text, "x": zahl, "y": zahl, "punkte": punktliste, "text": text], ["art"]),
-            w("malen", "Malt mit gedrückter Maustaste im Programm selbst, etwa in einem Malprogramm, auf einem Whiteboard oder für eine Unterschrift. Wähle vorher Werkzeug und Farbe. linie: gerade Stücke durch alle punkte. kurve: weich durch alle punkte. rechteck und ellipse: zwei gegenüberliegende Ecken. Koordinaten sind Pixel des Fensterbilds. Alle Striche eines Motivs in einem Aufruf.",
+            w("malen", "Malt mit gedrückter Maustaste im Programm selbst, etwa in einem Malprogramm, oder auf einem Whiteboard. Keine Unterschriften, außer der Nutzer verlangt es; dann heikel. Wähle vorher Werkzeug und Farbe. linie: gerade Stücke durch alle punkte. kurve: weich durch alle punkte. rechteck und ellipse: zwei gegenüberliegende Ecken. Koordinaten sind Pixel des Fensterbilds. Alle Striche eines Motivs in einem Aufruf.",
               ["striche": ["type": "array", "items": ["type": "object", "properties": ["form": wahl(Strich.Form.allCases.map(\.rawValue)), "punkte": punktliste], "required": ["form", "punkte"]]],
-               "was": ["type": "string", "description": "Was entsteht, in wenigen Worten"]], ["striche", "was"]),
+               "was": ["type": "string", "description": "Was entsteht, in wenigen Worten"], "heikel": wahr], ["striche", "was"]),
             w("warten", "Wartet eine feste Zeit oder besser mit bis: höchstens so lange, bis dieser Text im Fenster steht. Kommt er nicht, werden die Schritte danach nicht ausgeführt.",
               ["sekunden": zahl, "bis": text], []),
             w("fragen", "Stellt dem Nutzer eine kurze Rückfrage und gibt seine gesprochene Antwort zurück. Nur wenn es ohne nicht geht.", ["frage": text], ["frage"]),

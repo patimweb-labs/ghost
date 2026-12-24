@@ -25,6 +25,19 @@ public struct Modellantwort: Sendable, Equatable {
 
 public protocol Denker: Sendable {
     func antworten(_ nachrichten: [JSONWert], werkzeuge: [JSONWert]) async throws -> Modellantwort
+    /// Meldet jeden Aufruf über `sofort`, sobald er feststeht, und am Ende die ganze Antwort.
+    func antworten(_ nachrichten: [JSONWert], werkzeuge: [JSONWert], sofort: @Sendable (Werkzeugruf) -> Void) async throws -> Modellantwort
+}
+
+extension Denker {
+    /// Ohne Strom steht alles erst am Ende fest. Claude bleibt mit Absicht dabei:
+    /// Eine Antwort kann dort noch mittendrin zurückgezogen werden, und dann
+    /// gelten auch die Aufrufe davor nicht mehr.
+    public func antworten(_ nachrichten: [JSONWert], werkzeuge: [JSONWert], sofort: @Sendable (Werkzeugruf) -> Void) async throws -> Modellantwort {
+        let a = try await antworten(nachrichten, werkzeuge: werkzeuge)
+        a.rufe.forEach(sofort)
+        return a
+    }
 }
 
 public struct Modellfehler: LocalizedError, Equatable {
@@ -61,15 +74,24 @@ public struct ChatModell: Denker {
         return (url, lokal)
     }
 
-    func koerper(_ nachrichten: [JSONWert], werkzeuge: [JSONWert]) -> JSONWert {
+    func koerper(_ nachrichten: [JSONWert], werkzeuge: [JSONWert], strom: Bool = false) -> JSONWert {
         var o: [String: JSONWert] = ["model": .text(modell), "messages": .liste(nachrichten), "max_tokens": 4000, "temperature": 0]
         if !werkzeuge.isEmpty { o["tools"] = .liste(werkzeuge) }
+        if strom { o["stream"] = true }
         // Für einen Klick zählt die Antwortzeit. Nur DeepSeek kennt das Feld.
         if adresse.contains("deepseek.com") { o["thinking"] = ["type": "disabled"] }
         return .objekt(o)
     }
 
     public func antworten(_ nachrichten: [JSONWert], werkzeuge: [JSONWert]) async throws -> Modellantwort {
+        try Self.lesen(await Leitung.senden(try anfrage(koerper(nachrichten, werkzeuge: werkzeuge)), sitzung))
+    }
+
+    public func antworten(_ nachrichten: [JSONWert], werkzeuge: [JSONWert], sofort: @Sendable (Werkzeugruf) -> Void) async throws -> Modellantwort {
+        try await Leitung.strom(try anfrage(koerper(nachrichten, werkzeuge: werkzeuge, strom: true)), sitzung, ChatLeser(), sofort: sofort)
+    }
+
+    private func anfrage(_ koerper: JSONWert) throws -> URLRequest {
         let (url, lokal) = try Self.ziel(adresse)
         var anfrage = URLRequest(url: url, timeoutInterval: 90)
         anfrage.httpMethod = "POST"
@@ -79,9 +101,8 @@ public struct ChatModell: Denker {
             guard !schluessel.isEmpty else { throw Modellfehler("Für das Modell fehlt der Schlüssel.") }
             anfrage.setValue("Bearer \(schluessel)", forHTTPHeaderField: "Authorization")
         }
-        anfrage.httpBody = try koerper(nachrichten, werkzeuge: werkzeuge).daten()
-
-        return try Self.lesen(await Leitung.senden(anfrage, sitzung))
+        anfrage.httpBody = try koerper.daten()
+        return anfrage
     }
 
     static func lesen(_ daten: Data) throws -> Modellantwort {
@@ -120,20 +141,25 @@ enum Leitung {
             }
             let code = (antwort as? HTTPURLResponse)?.statusCode ?? 0
             if (200..<300).contains(code) { return daten }
-            let w = try? JSONWert.lesen(daten)
-            let kennung = w?["error"]?["code"]?.alsText ?? ""
-            let grund = w?["error"]?["message"]?.alsText ?? w?["detail"]?.alsText ?? "Fehler \(code)"
-            if let f = bekannt(kennung, grund) { throw Modellfehler(f, code: code) }
-            if code == 429 || code >= 500, versuch < 3 {
-                try await Task.sleep(for: .seconds(versuch))
-                continue
-            }
-            switch code {
-            case 401, 403: throw Modellfehler("Das Modell nimmt den Schlüssel nicht an.", code: code)
-            case 402: throw Modellfehler("Das Guthaben beim Modellanbieter ist aufgebraucht.", code: code)
-            case 429: throw Modellfehler("Das Modell ist gerade überlastet.", code: code)
-            default: throw Modellfehler("Das Modell lehnt die Anfrage ab: \(gekuerzt(grund, 160))", code: code)
-            }
+            try await abwarten(code, daten, versuch)
+        }
+    }
+
+    /// Wartet, wenn ein neuer Versuch lohnt; sonst sagt der Fehler, woran es liegt.
+    static func abwarten(_ code: Int, _ daten: Data, _ versuch: Int) async throws {
+        let w = try? JSONWert.lesen(daten)
+        let kennung = w?["error"]?["code"]?.alsText ?? ""
+        let grund = w?["error"]?["message"]?.alsText ?? w?["detail"]?.alsText ?? "Fehler \(code)"
+        if let f = bekannt(kennung, grund) { throw Modellfehler(f, code: code) }
+        if code == 429 || code >= 500, versuch < 3 {
+            try await Task.sleep(for: .seconds(versuch))
+            return
+        }
+        switch code {
+        case 401, 403: throw Modellfehler("Das Modell nimmt den Schlüssel nicht an.", code: code)
+        case 402: throw Modellfehler("Das Guthaben beim Modellanbieter ist aufgebraucht.", code: code)
+        case 429: throw Modellfehler("Das Modell ist gerade überlastet.", code: code)
+        default: throw Modellfehler("Das Modell lehnt die Anfrage ab: \(gekuerzt(grund, 160))", code: code)
         }
     }
 
