@@ -47,8 +47,8 @@ archiv/rust          frühere Fassung
 
 ```bash
 swift build && swift test
-Scripts/bauen.sh 0.2.0    # → build/Ghost.app
-Scripts/dmg.sh 0.2.0      # → build/Ghost-0.2.0-macOS-arm64.dmg
+Scripts/bauen.sh 0.3.0    # → build/Ghost.app
+Scripts/dmg.sh 0.3.0      # → build/Ghost-0.3.0-macOS-arm64.dmg
 ```
 
 Release: `RELEASE_NOTES.md` anpassen, Tag `vX.Y.Z` pushen. Den Rest macht

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Baut build/Ghost.app für Apple Silicon.  Aufruf: Scripts/bauen.sh [Version]
 set -euo pipefail
-VERSION="${1:-0.2.0}"
+VERSION="${1:-0.3.0}"
 [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] || { echo "Keine gültige Version: $VERSION" >&2; exit 1; }
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$ROOT/build/Ghost.app"

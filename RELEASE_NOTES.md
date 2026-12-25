@@ -1,26 +1,25 @@
-# Ghost 0.2.0
+# Ghost 0.3.0
 
-Faster, better with text and code, and more considerate.
+Ghost can now draw, reads windows it could not read before, and starts sooner.
 
-- **Faster.** In our test runs, tasks took about half as long as in 0.1.0. Ghost
-  waits only until the window is still and no longer rereads whole pages.
-- **Thinks ahead.** While you pause, Ghost already looks at the window and
-  prepares the first step. Nothing moves until your sentence is complete. You can
-  turn this off under *Vorarbeiten*.
-- **Text and code.** Ghost can select an exact passage, paste several lines at
-  once and read whole documents or web pages. Your clipboard is restored.
-- **Makes room for you.** Use the mouse or keyboard yourself and Ghost waits, then
-  looks again.
-- **Corrections count at once.** Say "no, the other one" and the remaining steps
-  are dropped.
-- **No more going in circles.** Ghost remembers what it read on each page, notices
-  when it clicks back and forth, and then stops and tells you what it found.
-- **Knows programs.** Short built-in notes for Teams, Outlook, browsers, Finder,
-  Excel, VS Code, Xcode and others. You can add your own.
-- **Measures itself.** The menu shows how long the last task took. Only times and
-  counts are kept, and only on your Mac.
+- **Acts while the model is still writing.** With DeepSeek, OpenAI, Mistral and your
+  own models, the first step starts as soon as it is complete. With Claude, Ghost
+  still waits for the whole answer.
+- **Shows you how.** Say "zeig mir, wie ich …" and Ghost draws circles, arrows and
+  notes on the screen without clicking.
+- **Paints.** Say "mal mir eine Katze" with a drawing app open.
+- **Reads remote windows.** On-device text recognition helps with Citrix and with
+  programs that expose no readable elements. Ghost can't check there whether text
+  went into the right field.
+- **Several steps at once.** Ghost finds targets by their label, waits for text to
+  appear, and reports whether a step worked, partly worked or had no effect.
+- **Stricter safety.** Ghost asks before signing and, in remote windows, before saving
+  or posting. It refuses certain commands that would wipe your data.
+- **Your pace.** Choose how fast the pointer moves under *Arbeitstempo*.
+- Uses cua-driver 0.82.1.
 
 **Please note**
 
+- macOS 26 on Apple Silicon only.
 - The app is neither notarized nor signed with a fixed certificate. On first start, choose **Open Anyway** under System Settings › Privacy & Security. After this update you have to grant the permissions again.
 - Claude and OpenAI have only been checked with automated tests, not yet with a live account. DeepSeek has been used in practice.

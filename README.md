@@ -149,8 +149,8 @@ Für: com.example.app
 
 ```bash
 swift test
-Scripts/bauen.sh 0.2.0    # fetches cua-driver, builds build/Ghost.app
-Scripts/dmg.sh 0.2.0      # build/Ghost-0.2.0-macOS-arm64.dmg
+Scripts/bauen.sh 0.3.0    # fetches cua-driver, builds build/Ghost.app
+Scripts/dmg.sh 0.3.0      # build/Ghost-0.3.0-macOS-arm64.dmg
 ```
 
 Run `Scripts/make-signing-identity.sh` once, otherwise macOS forgets the
