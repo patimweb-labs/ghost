@@ -11,4 +11,4 @@ Status: angenommen, 2026-12-25
 
 ## Folgen
 
-Die Swift-App bleibt vorerst die Ausgabe für den Mac, denn Weckwort, Zeichnen und Texterkennung fehlen der Rust-App noch.
+Die Swift-App bleibt vorerst die Ausgabe für den Mac, denn Weckwort, Malen und Texterkennung fehlen der Rust-App noch.

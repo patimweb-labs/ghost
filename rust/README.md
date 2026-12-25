@@ -60,5 +60,5 @@ Zum Ausprobieren: `ghost --vorfuehrung` zeigt nur die Bühne, `--auftrag "…"` 
 
 ## Noch nicht drin
 
-Weckwort, Zeichnen und Texterkennung (die gibt es in der Swift-App für den Mac), mehrere Bildschirme,
+Weckwort, Malen und Texterkennung (die gibt es in der Swift-App für den Mac), mehrere Bildschirme,
 gesprochene Antworten, Linux ohne KDE.
