@@ -1,5 +1,5 @@
 # Baut und prüft Ghost für Linux.  Aufruf über Scripts/linux.sh
-FROM docker.io/library/rust:1.100-slim-trixie
+FROM docker.io/library/rust:1.100-slim-bookworm
 RUN rustup component add rustfmt clippy \
  && apt-get update && apt-get install -y --no-install-recommends \
     build-essential pkg-config libasound2-dev ca-certificates curl bzip2 file \

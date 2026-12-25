@@ -257,9 +257,31 @@ fn frei(pfad: &Path) -> Option<u64> {
     Some((s.f_bavail as u64).saturating_mul(s.f_frsize as u64))
 }
 
-#[cfg(not(unix))]
-fn frei(_pfad: &Path) -> Option<u64> {
-    None
+#[cfg(windows)]
+fn frei(pfad: &Path) -> Option<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetDiskFreeSpaceExW(
+            ordner: *const u16,
+            frei_fuer_mich: *mut u64,
+            gesamt: *mut u64,
+            frei: *mut u64,
+        ) -> i32;
+    }
+    let name: Vec<u16> = pfad.as_os_str().encode_wide().chain([0]).collect();
+    let mut frei = 0;
+    // SAFETY: `name` ist nullterminiert, `frei` beschreibbar; der Rest darf
+    // null sein.
+    let ok = unsafe {
+        GetDiskFreeSpaceExW(
+            name.as_ptr(),
+            &mut frei,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    (ok != 0).then_some(frei)
 }
 
 #[cfg(test)]

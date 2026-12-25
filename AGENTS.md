@@ -7,8 +7,10 @@
 
 Der Mac auf Zuruf: Ghost hört auf sein Weckwort, sieht das aktive Fenster,
 fragt ein Modell, was zu tun ist, und bedient Maus und Tastatur. Reine
-macOS-App in Swift (Bündel-ID `de.weppelmann.ghost`). Die Rust-Fassung liegt
-unverändert in `archiv/rust` und wird nicht weiterentwickelt.
+macOS-App in Swift (Bündel-ID `de.weppelmann.ghost`).
+
+Daneben steht in `rust/` die eine App für Windows, Linux und macOS. Sie hat
+eigene Regeln in `rust/AGENTS.md`; alles Folgende gilt für die Swift-Fassung.
 
 ## 2. Nicht verhandelbar
 
@@ -40,7 +42,7 @@ Tests/               Tests für GhostKern und GhostSystem
 tokens/              Design-Tokens
 programme/           Bedienhinweise je Programm, selbst geschrieben, kurz, ohne Sendekürzel
 Scripts/             Bauen, cua-driver holen, Signatur
-archiv/rust          frühere Fassung
+rust/                 App für Windows, Linux und macOS
 ```
 
 ## 4. Befehle

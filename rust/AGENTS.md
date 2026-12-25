@@ -33,7 +33,8 @@ Bündel-ID `de.weppelmann.ghost`), das Aussehen ist das von Tonfeder.
 
 ```
 crates/ghost        Modell, Logik, Lauf (Arbeitsfaden), Ansicht
-                    (Einrichtung), Bühne (overlay), Bewegung, System (macOS)
+                    (Einrichtung), Bühne (overlay), Bewegung,
+                    System (macOS, Windows, Linux)
 crates/stimme       Mikrofon, Phonon-2.5, Modell-Download, Sprechtaste (aus Tonfeder)
 crates/oberflaeche  Themes aus Tokens, Schrift, Icons, Bausteine
 tokens/             Design-Tokens
@@ -42,7 +43,9 @@ tokens/             Design-Tokens
 ## 4. Befehle
 
 ```bash
+# nur Mac:
 export PATH="$HOME/.rustup/toolchains/1.100.0-aarch64-apple-darwin/bin:$PATH"
 cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
-Scripts/bundle-macos.sh    # → build/Ghost.app
+Scripts/bundle-macos.sh    # Mac: → build/Ghost.app
+Scripts/pakete.sh          # Windows und Linux, im Container: → build/pakete
 ```

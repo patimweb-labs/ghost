@@ -12,7 +12,7 @@
 
 <p align="center">
   <a href="https://github.com/patimweb-labs/ghost/releases/latest"><b>Download</b></a> ·
-  macOS 26 · Apple Silicon ·
+  macOS 26 · Apple Silicon · <a href="rust/README.md">Windows und Linux (Vorschau)</a> ·
   <a href="README.md">English</a>
 </p>
 

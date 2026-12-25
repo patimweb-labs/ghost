@@ -64,6 +64,9 @@ security-framework = "3"
 unicode-segmentation = "1"
 winit = { version = "0.30", default-features = false }
 
+[build-dependencies]
+winresource = "0.1"
+
 # Damit die Windows-Bühne überall geprüft wird.
 [dev-dependencies]
 ab_glyph = "0.2"

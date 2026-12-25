@@ -1,6 +1,6 @@
 # ADR 0003 — Neustart als reine macOS-App in Swift
 
-Status: angenommen, 2026-12-15
+Status: angenommen, 2026-12-15; „nur Mac“ ersetzt durch ADR 0004
 
 ## Entscheidung
 
@@ -12,4 +12,4 @@ Status: angenommen, 2026-12-15
 
 ## Folgen
 
-Keine anderen Plattformen mehr. Die Rust-Fassung bleibt in `archiv/rust` lesbar.
+Keine anderen Plattformen mehr. Die Rust-Fassung bleibt in `rust/` lesbar.

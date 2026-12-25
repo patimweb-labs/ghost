@@ -8,7 +8,6 @@ use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 const ZIEL: &str = "org.freedesktop.secrets";
 const DIENST: &str = "org.freedesktop.Secret.Service";
 const WURZEL: &str = "/org/freedesktop/secrets";
-const SAMMLUNG: &str = "/org/freedesktop/secrets/aliases/default";
 
 /// Sitzung, Parameter, Wert, Art.
 type Geheimnis = (OwnedObjectPath, Vec<u8>, Vec<u8>, String);
@@ -96,8 +95,18 @@ impl Bund {
     }
 
     fn schreiben(&self, konto: &str, titel: &str, wert: &str) -> zbus::Result<bool> {
-        let sammlung = OwnedObjectPath::try_from(SAMMLUNG)?;
-        if !self.entsperren(&[sammlung])? {
+        // Der wirkliche Pfad, nicht der Alias: Den kennt nicht jeder Dienst.
+        let sammlung: OwnedObjectPath = self
+            .bus
+            .call_method(Some(ZIEL), WURZEL, Some(DIENST), "ReadAlias", &("default",))?
+            .body()
+            .deserialize()?;
+        if sammlung.as_str() == "/" {
+            return Err(zbus::Error::Failure(
+                "Es ist kein Standard-Schlüsselbund eingerichtet.".into(),
+            ));
+        }
+        if !self.entsperren(std::slice::from_ref(&sammlung))? {
             return Ok(false);
         }
         let felder: HashMap<&str, Value> = HashMap::from([
@@ -117,7 +126,7 @@ impl Bund {
             .bus
             .call_method(
                 Some(ZIEL),
-                SAMMLUNG,
+                &sammlung,
                 Some("org.freedesktop.Secret.Collection"),
                 "CreateItem",
                 &(felder, geheimnis, true),

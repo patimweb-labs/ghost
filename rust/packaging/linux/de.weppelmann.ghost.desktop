@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Ghost
+GenericName=Computer auf Zuruf
+Comment=Sag es, Ghost macht's
+Exec=ghost
+Icon=de.weppelmann.ghost
+Terminal=false
+Categories=Utility;
+Keywords=sprache;automatisierung;assistent;voice;
+StartupWMClass=de.weppelmann.ghost

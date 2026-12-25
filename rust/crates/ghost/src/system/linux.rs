@@ -159,6 +159,8 @@ pub fn nach_vorn_selbst() {
 /// bleiben. Über XWayland geht beides.
 pub fn leise_starten(optionen: &mut eframe::NativeOptions) {
     use winit::platform::x11::EventLoopBuilderExtX11;
+    // Nicht jeder Treiber kann Mehrfachabtastung; egui glättet selbst.
+    optionen.multisampling = 0;
     optionen.event_loop_builder = Some(Box::new(|b| {
         b.with_x11();
     }));

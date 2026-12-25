@@ -183,7 +183,12 @@ pub fn schluessel_sichern(schluessel: &str) -> Result<(), String> {
 
 pub fn im_dock(_zeigen: bool) {}
 pub fn nach_vorn_selbst() {}
-pub fn leise_starten(_optionen: &mut eframe::NativeOptions) {}
+
+/// Manche Treiber und virtuelle Maschinen bieten keine Mehrfachabtastung;
+/// egui glättet seine Kanten ohnehin selbst.
+pub fn leise_starten(optionen: &mut eframe::NativeOptions) {
+    optionen.multisampling = 0;
+}
 pub fn buehne_einrichten() {}
 
 /// Mausdurchlässige Fenster von winit zeigt Windows gar nicht an. Die Bühne

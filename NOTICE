@@ -5,7 +5,9 @@ cua-driver (MIT), https://github.com/trycua/cua
   Fetched by Scripts/cua-holen.sh, not part of this repository. Licence and
   third-party notices are copied into the app bundle.
 
-archiv/rust (no longer built)
+rust/ (Windows, Linux and the macOS preview)
+  sherpa-onnx, Apache-2.0, https://github.com/k2-fsa/sherpa-onnx
+  ONNX Runtime, MIT, https://github.com/microsoft/onnxruntime
   PhononCoreML.framework, Apache-2.0
   Inter Tight, SIL Open Font License 1.1
   Lucide, ISC License

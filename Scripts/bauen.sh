@@ -2,6 +2,14 @@
 # Baut build/Ghost.app für Apple Silicon.  Aufruf: Scripts/bauen.sh [Version]
 set -euo pipefail
 VERSION="${1:-0.3.0}"
+# „rust-0.4.0-beta.1“ baut die App für alle Systeme aus rust/.
+if [[ "$VERSION" == rust-* ]]; then
+    cd "$(dirname "$0")/.."
+    (cd rust && cargo test --workspace && Scripts/bundle-macos.sh)
+    mkdir -p build && rm -rf build/Ghost.app
+    ditto rust/build/Ghost.app build/Ghost.app
+    exit 0
+fi
 [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] || { echo "Keine gültige Version: $VERSION" >&2; exit 1; }
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$ROOT/build/Ghost.app"

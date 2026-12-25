@@ -20,6 +20,10 @@
   <img src="docs/bilder/rechner.png" alt="Ghost clicks 23 × 7 in Calculator, one key at a time" width="860">
 </p>
 
+> **Windows and Linux:** a preview of the cross-platform app is under
+> [Releases](https://github.com/patimweb-labs/ghost/releases). It uses a talk key
+> instead of the wake word. Details: [rust/README.md](rust/README.md) (German).
+
 **Contents** ·
 [Why Ghost](#why-ghost) ·
 [What you say](#what-you-say) ·
@@ -165,7 +169,8 @@ permissions with every build. After `swift build`, the debug program in
 | `--einrichtung [modell]` | opens the settings only |
 
 `GHOST_PROTOKOLL=1` also prints every tool call. Structure and rules are in
-[AGENTS.md](AGENTS.md). The former Rust version is in `archiv/rust`.
+[AGENTS.md](AGENTS.md). The app for Windows, Linux and
+macOS lives in [`rust/`](rust/README.md).
 
 ## License
 

@@ -1,75 +1,64 @@
 <p align="center">
-  <img src="assets/icon-dunkel-innen.png" width="128" alt="Ghost">
+  <img src="../assets/icon-dunkel-innen.png" width="128" alt="Ghost">
 </p>
 
-<h1 align="center">Ghost</h1>
+<h1 align="center">Ghost für Windows, Linux und macOS</h1>
 
-<p align="center">
-  <b>Sag es, Ghost macht's.</b><br>
-  Der Computer auf Zuruf: sehen, klicken, tippen — auf deinem Mac, mit deinem Modell.
-</p>
+<p align="center"><b>Sag es, Ghost macht's.</b><br>Vorschau, noch nicht auf vielen Rechnern erprobt.</p>
 
 ## So benutzt man es
 
-Ghost wohnt in der Menüleiste. **Rechte Wahltaste halten, sprechen, loslassen.**
-Wer lieber tippt, nimmt im Menü „Auftrag schreiben …“. Das Fenster braucht es
-nur zum Einrichten: Rechte, Modelle, Stimme, Sicherheit.
+Ghost wohnt im Infobereich oder in der Menüleiste. **Sprechtaste halten, sprechen,
+loslassen.** Wer lieber tippt, nimmt im Menü „Auftrag schreiben …“.
+
+| | Sprechtaste ab Werk | Voraussetzung |
+| --- | --- | --- |
+| **Windows** | rechte Strg-Taste | Windows 10 oder 11, 64 Bit |
+| **Linux** | rechte Strg-Taste | KDE Plasma auf Wayland, glibc 2.36 |
+| **macOS** | rechte Wahltaste | Apple Silicon, macOS 15 |
 
 Anhalten: Maus bewegen, zweimal Esc, „Stopp“ oder einfach neu sprechen.
 
+## Einrichten
+
+1. **Windows:** ZIP entpacken, den Ordner behalten und `Ghost.exe` starten. Das Programm ist nicht
+   signiert; SmartScreen fragt beim ersten Start nach („Weitere Informationen“ › „Trotzdem ausführen“).
+   **Linux:** `sudo dnf install ./Ghost-….rpm` oder `sudo apt install ./Ghost-….deb`.
+2. Unter **Modelle** Adresse, Modell und Schlüssel eintragen. Es muss Bilder verstehen.
+3. Unter **Stimme** das Sprachmodell laden (rund 670 MB).
+4. **Linux:** Bildschirmfreigabe bestätigen. Für die Sprechtaste kommt dein Konto in die Gruppe
+   `input`; danach einmal abmelden. Programme in dieser Gruppe können alle Tasten mitlesen.
+5. Im Menü **„Maus und Tastatur erlauben“** einschalten.
+
 ## Wie es arbeitet
 
-1. **Zuhören** – Phonon-2.5 auf der Neural Engine, lokal (aus Tonfeder; ein dort
-   schon geladenes Modell wird mitbenutzt).
-2. **Planen** – Bildschirmfoto und die Namen der Bedienelemente gehen an das
-   planende Modell (DeepSeek, oder jedes OpenAI-kompatible mit Bildern). Es
-   antwortet mit bis zu fünf Schritten auf einmal.
-3. **Treffen** – zuerst die exakte Lage aus den Bedienungshilfen von macOS.
-   Kennt macOS die Stelle nicht, sieht dasselbe Modell einen scharfen Ausschnitt
-   und zielt noch einmal. Ein zweites Modell braucht es nicht.
-4. **Handeln** – der Zeiger fährt sichtbar hin, dann erst wird geklickt.
-
-In Sprechpausen plant Ghost schon mit und fährt den Zeiger hin. Geklickt wird
-erst nach dem Loslassen; passt der Satz noch, gilt der fertige Plan.
+1. **Zuhören:** Phonon 2.5 rechnet auf deinem Rechner. Ein Modell von Tonfeder wird mitbenutzt.
+2. **Planen:** Bildschirmfoto und die Namen der Bedienelemente gehen an dein Modell.
+3. **Treffen:** Windows und macOS verraten, wo Bedienelemente liegen. Sonst, und immer unter Linux,
+   sieht das Modell einen scharfen Ausschnitt und zielt noch einmal.
+4. **Handeln:** Der Zeiger fährt sichtbar hin, dann erst wird geklickt.
 
 ## Sicherheit
 
-- **Maus und Tastatur sind ab Werk aus** (Menü: „Maus und Tastatur erlauben“).
-- **Gesperrte Apps:** Liegt eine vorn, gibt es kein Foto und keine Eingabe.
+- **Maus und Tastatur sind ab Werk aus.**
+- **Gesperrte Programme:** Liegt eines vorn, gibt es kein Foto und keine Eingabe. Erkennt Ghost das
+  Programm vorn nicht, handelt er nicht.
+- **Gesperrter Bildschirm:** Ghost tut nichts.
 - **Bedenkzeit:** drei Sekunden vor Löschen und Kaufen.
-- **Der Schlüssel** liegt im Schlüsselbund; an lokale Adressen geht er nie.
-- Mit einem Cloud-Planer verlässt das Foto des Hauptbildschirms den Mac, auch
-  in Sprechpausen. Das Zuhören bleibt lokal.
+- **Der Schlüssel** liegt im Schlüsselbund des Systems; an lokale Adressen geht er nie.
+- Mit einem Modell im Netz verlässt das Foto des Hauptbildschirms den Rechner, auch in Sprechpausen.
+  Das Zuhören bleibt lokal.
 
 ## Bauen
 
 ```bash
-# Homebrews cargo ist zu alt — rustup-Toolchain vorn dran
-export PATH="$HOME/.rustup/toolchains/1.100.0-aarch64-apple-darwin/bin:$PATH"
-cargo test --workspace
-Scripts/bundle-macos.sh   # → build/Ghost.app
+Scripts/pakete.sh          # Windows und Linux, im Container
+Scripts/bundle-macos.sh    # auf dem Mac, braucht Xcode
 ```
 
-Braucht Xcode oder die Command Line Tools (Swift-Brücke zu PhononCoreML).
-Einmalig `Scripts/make-signing-identity.sh` ausführen, sonst vergisst macOS die
-Freigaben bei jedem Build.
-
-Zum Ausprobieren: `Ghost --vorfuehrung` zeigt nur die Bühne, `--auftrag "…"`
-führt gleich einen Auftrag aus. Wie genau das eingestellte Modell trifft, misst
-`Ghost --treffertest crates/ghost/testbilder/schirm.png crates/ghost/testbilder/ziele.txt`.
-
-## Aufbau
-
-```
-crates/ghost          Modell, Logik, Lauf, Einrichtung, Bühne, System (macOS)
-crates/stimme         Mikrofon, Spracherkennung, Modell-Download, Sprechtaste
-crates/oberflaeche    Themes aus Tokens, Inter Tight, Lucide-Icons, Zeiger, Bausteine
-Vendor/               PhononCoreML
-tokens/               Design-Tokens (aus der Tonfeder-Fassung übernommen)
-docs/adr/             Entscheidungen
-```
+Zum Ausprobieren: `ghost --vorfuehrung` zeigt nur die Bühne, `--auftrag "…"` führt einen Auftrag aus.
 
 ## Noch nicht drin
 
-Mehrere Bildschirme (Ghost bedient den Hauptbildschirm), gesprochene Antworten,
-Skript-Aufzeichnung.
+Weckwort, Zeichnen und Texterkennung (die gibt es in der Swift-App für den Mac), mehrere Bildschirme,
+gesprochene Antworten, Linux ohne KDE.
