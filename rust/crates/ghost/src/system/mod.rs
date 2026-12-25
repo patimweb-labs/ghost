@@ -86,6 +86,10 @@ pub struct LeistenStand {
     pub schreiben: bool,
 }
 
+/// Fehler, wenn Ghost den Platz vorn nicht loswird.
+#[cfg(not(target_os = "macos"))]
+const SELBST_VORN: &str = "Ghost ist selbst vorn. Klicke erst das Programm an, um das es geht.";
+
 /// Das Benutzerverzeichnis.
 pub fn heim() -> PathBuf {
     std::env::var_os(if cfg!(target_os = "windows") {

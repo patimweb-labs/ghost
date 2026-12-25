@@ -343,6 +343,11 @@ pub fn vordergrund_pid() -> Option<i32> {
 }
 
 /// Gibt einer App den Fokus zurück.
+/// Auf dem Mac bleibt Ghost von sich aus im Hintergrund.
+pub fn platz_machen() -> Result<(), String> {
+    Ok(())
+}
+
 pub fn nach_vorn(pid: i32) {
     if let Some(app) = NSRunningApplication::runningApplicationWithProcessIdentifier(pid) {
         app.activateWithOptions(NSApplicationActivationOptions::empty());

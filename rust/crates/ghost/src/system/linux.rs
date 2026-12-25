@@ -193,6 +193,20 @@ pub fn elemente(_hoechstens: usize) -> Vec<Element> {
     Vec::new()
 }
 
+/// Wartet, bis KWin den Fokus von Ghost weitergegeben hat.
+pub fn platz_machen() -> Result<(), String> {
+    for _ in 0..12 {
+        match kwin::vorn() {
+            Ok(v) if v.pid == std::process::id() as i32 => {
+                std::thread::sleep(Duration::from_millis(80));
+            }
+            // Ohne KWin entscheidet die Sperrliste, ob es weitergeht.
+            _ => return Ok(()),
+        }
+    }
+    Err(super::SELBST_VORN.into())
+}
+
 /// Fensterklasse des Programms vorn.
 pub fn vordergrund_app() -> Result<Option<String>, String> {
     kwin::vorn().map(|v| (!v.klasse.is_empty()).then_some(v.klasse))

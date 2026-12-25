@@ -162,6 +162,8 @@ fn sperre_pruefen(e: &Einstellungen) -> Result<(), String> {
     if system::gesperrt() {
         return Err("Der Bildschirm ist gesperrt. Ghost tut nichts.".into());
     }
+    // Sonst gälte die Prüfung Ghosts eigenem Fenster statt dem Programm dahinter.
+    system::platz_machen()?;
     if e.sperrliste.is_empty() {
         return Ok(());
     }
@@ -200,10 +202,14 @@ fn hinsehen(d: &Draht, e: &Einstellungen) -> Result<Blick, String> {
         Err("Die Bühne ließ sich nicht ausblenden.".into())
     };
     d.melden(Meldung::FotoFertig);
-    Ok(Blick {
+    let blick = Blick {
         bild: bild?,
         elemente: system::elemente(MAX_ELEMENTE),
-    })
+    };
+    // Inzwischen kann ein gesperrtes Programm nach vorn gekommen sein. Dann
+    // verlässt das Bild diese Funktion nicht.
+    sperre_pruefen(e)?;
+    Ok(blick)
 }
 
 fn planen(

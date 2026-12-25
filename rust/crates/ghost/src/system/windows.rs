@@ -11,7 +11,8 @@ use windows::Win32::Foundation::{
     CloseHandle, GetLastError, COLORREF, ERROR_ALREADY_EXISTS, HANDLE, HWND, LPARAM, POINT, RECT,
 };
 use windows::Win32::Graphics::Dwm::{
-    DwmSetWindowAttribute, DWMWA_CAPTION_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE,
+    DwmGetWindowAttribute, DwmSetWindowAttribute, DWMWA_CAPTION_COLOR, DWMWA_CLOAKED,
+    DWMWA_USE_IMMERSIVE_DARK_MODE,
 };
 use windows::Win32::Graphics::Gdi::{
     BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits,
@@ -34,8 +35,9 @@ use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumChildWindows, FindWindowW, GetCursorPos, GetForegroundWindow, GetWindowThreadProcessId,
-    SetForegroundWindow, SW_SHOWNORMAL,
+    EnumChildWindows, EnumWindows, FindWindowW, GetCursorPos, GetForegroundWindow, GetShellWindow,
+    GetWindowLongW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetForegroundWindow,
+    GWL_EXSTYLE, SW_SHOWNORMAL, WINDOW_EX_STYLE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 
 use super::kombi::{self, Haupt};
@@ -247,6 +249,59 @@ pub fn nach_vorn(pid: i32) {
         // SAFETY: Ein inzwischen geschlossenes Fenster wird nur abgelehnt.
         let _ = unsafe { SetForegroundWindow(fenster) };
     }
+}
+
+/// Das oberste sichtbare Fenster eines anderen Programms.
+fn naechstes_fenster() -> Option<HWND> {
+    unsafe extern "system" fn pruefen(h: HWND, l: LPARAM) -> BOOL {
+        // SAFETY: `l` zeigt auf `gefunden` unten; der Rest sind Abfragen.
+        unsafe {
+            let stil = WINDOW_EX_STYLE(GetWindowLongW(h, GWL_EXSTYLE) as u32);
+            let mut verhuellt = 0u32;
+            // Store-Apps im Hintergrund gelten als sichtbar, sind aber verhüllt.
+            let _ = DwmGetWindowAttribute(
+                h,
+                DWMWA_CLOAKED,
+                (&raw mut verhuellt).cast(),
+                size_of::<u32>() as u32,
+            );
+            let passt = IsWindowVisible(h).as_bool()
+                && !IsIconic(h).as_bool()
+                && verhuellt == 0
+                && !stil.contains(WS_EX_TOOLWINDOW)
+                && !stil.contains(WS_EX_NOACTIVATE)
+                && prozess(h) != std::process::id();
+            if passt {
+                *(l.0 as *mut HWND) = h;
+            }
+            BOOL::from(!passt)
+        }
+    }
+    let mut gefunden = HWND::default();
+    // SAFETY: `gefunden` lebt während der Aufzählung (von oben nach unten).
+    unsafe {
+        let _ = EnumWindows(Some(pruefen), LPARAM((&raw mut gefunden) as isize));
+    }
+    (!gefunden.is_invalid()).then_some(gefunden)
+}
+
+/// Liegt Ghost selbst vorn, holt er das Programm dahinter vor.
+pub fn platz_machen() -> Result<(), String> {
+    for _ in 0..12 {
+        // SAFETY: reine Abfrage.
+        let vorn = unsafe { GetForegroundWindow() };
+        if !vorn.is_invalid() && prozess(vorn) != std::process::id() {
+            return Ok(());
+        }
+        // Ohne anderes Fenster bleibt der leere Desktop.
+        // SAFETY: Ein inzwischen geschlossenes Fenster wird nur abgelehnt.
+        unsafe {
+            let ziel = naechstes_fenster().unwrap_or_else(|| GetShellWindow());
+            let _ = SetForegroundWindow(ziel);
+        }
+        std::thread::sleep(Duration::from_millis(80));
+    }
+    Err(super::SELBST_VORN.into())
 }
 
 fn programmdatei(pid: u32) -> Option<String> {

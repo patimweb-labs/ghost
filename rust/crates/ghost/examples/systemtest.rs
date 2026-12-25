@@ -1,7 +1,8 @@
 //! Prüft die Systemschicht an einem echten Programm: Vorn muss ein leerer
 //! Texteditor stehen. Tippt und klickt wirklich, also nur in einer
 //! Testumgebung starten: `systemtest <programm> <bild.png>`.
-//! Mit `NUR_BILD` als Programm entsteht nur das Bildschirmfoto.
+//! Mit `NUR_BILD` als Programm entsteht nur das Bildschirmfoto, mit
+//! `NUR_SCHLUESSEL` wird nur der Schlüsselbund geprüft.
 
 use ghost::system;
 use std::time::{Duration, Instant};
@@ -15,6 +16,15 @@ fn main() -> Result<(), String> {
     let [programm, bild] = args.as_slice() else {
         return Err("Aufruf: systemtest <programm> <bild.png>".into());
     };
+    if programm == "NUR_SCHLUESSEL" {
+        if system::schluessel_laden().is_some() {
+            return Err("Hier liegt schon ein Schlüssel, der bleibt unberührt.".into());
+        }
+        system::schluessel_sichern("nur-ein-test")?;
+        let gleich = system::schluessel_laden().as_deref() == Some("nur-ein-test");
+        println!("schlüssel: {gleich}");
+        return Ok(());
+    }
     if !system::bildschirm_erlaubt() {
         system::bildschirm_anfragen();
     }
@@ -60,15 +70,6 @@ fn main() -> Result<(), String> {
     warten(300);
     system::scrollen(b / 2.0, h / 2.0, -2)?;
     system::ziehen((b / 2.0, h / 2.0), (b / 2.0 + 80.0, h / 2.0))?;
-    if system::schluessel_laden().is_none() {
-        match system::schluessel_sichern("nur-ein-test") {
-            Ok(()) => println!(
-                "schlüssel: {}",
-                system::schluessel_laden().as_deref() == Some("nur-ein-test")
-            ),
-            Err(f) => println!("schlüssel: {f}"),
-        }
-    }
     println!("fertig");
     Ok(())
 }
